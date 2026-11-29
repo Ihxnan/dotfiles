@@ -69,6 +69,8 @@ end
 
 -- ======================== 3. 通用模式快捷键 ========================
 
+keymap.set("n", "<leader>a", "<cmd>Alpha<CR>", { silent = true, desc = "打开 Alpha 首页" })
+
 -- 3.1 插入模式
 keymap.set("i", "jk", "<ESC>") -- 快速退出插入模式（替代ESC键，减少抬手）
 keymap.set("i", "<C-s>", "<ESC>:w<CR>") -- 插入模式下Ctrl+s快速保存
