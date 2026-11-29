@@ -1,19 +1,20 @@
 return {
     {
         "williamboman/mason.nvim",
-        build = ":MasonUpdate",
+        lazy = false,
         config = true,
     },
 
     {
         "WhoIsSethDaniel/mason-tool-installer.nvim",
+        lazy = false,
         dependencies = { "williamboman/mason.nvim" },
         opts = {
             ensure_installed = {
+                "tree-sitter-cli", -- 原生预编译 CLI，供解析器生成使用
                 -- Python
                 "black",
                 "isort",
-                "ruff",              -- 超快 lint + format（可选替代 black）
                 "pyright",
 
                 -- C/C++
@@ -34,7 +35,6 @@ return {
                 "html-lsp",
                 "css-lsp",
                 "json-lsp",
-                "htmlhint",
 
                 -- 构建系统
                 "cmakelang",          -- 提供 cmake-format 命令（Mason 包名不同）
@@ -44,7 +44,7 @@ return {
             },
             auto_update = false,
             run_on_start = true,
-            start_delay = 1500,
+            start_delay = 0,
         },
     },
 
@@ -58,11 +58,11 @@ return {
             local ok, mason_lsp = pcall(require, "mason-lspconfig")
             if not ok then return end
 
-            mason_lsp.setup({})
-            local mason_path = vim.fn.glob(vim.fn.stdpath("data") .. "/mason/")
+            mason_lsp.setup({ automatic_enable = false })
+            local mason_path = vim.fs.joinpath(vim.fn.stdpath("data"), "mason", "bin")
 
             local function mason_cmd(name, ...)
-                local cmd = { mason_path .. "bin/" .. name }
+                local cmd = { vim.fs.joinpath(mason_path, name) }
                 for _, extra in ipairs({ ... }) do
                     cmd[#cmd + 1] = extra
                 end
@@ -78,7 +78,8 @@ return {
 
                 vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, vim.tbl_extend("force", opts, { desc = "重命名" }))
                 vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, vim.tbl_extend("force", opts, { desc = "代码动作" }))
-                vim.keymap.set("n", "gr", vim.lsp.buf.references, vim.tbl_extend("force", opts, { desc = "引用" }))
+                -- 引用、实现与类型定义使用内置 grr / gri / grt，避免覆盖 gr 前缀。
+                vim.keymap.set("n", "gh", vim.lsp.buf.hover, vim.tbl_extend("force", opts, { desc = "悬浮文档" }))
 
                 -- ✅ 新版诊断跳转（无废弃警告）
                 vim.keymap.set("n", "<leader>]", function()
@@ -95,22 +96,16 @@ return {
                 -- ========== Python 专用增强 ==========
                 if vim.bo[bufnr].filetype ~= "python" then return end
 
-                -- 通用 LSP 快捷键（所有 LSP 服务器都适用）
-                vim.keymap.set("n", "gI", vim.lsp.buf.implementation,
-                    vim.tbl_extend("force", opts, { desc = "跳转到实现" }))
-
                 if client.name == "pyright" then
                     -- 自动检测虚拟环境路径
                     local venv_paths = {
-                        vim.fn.getcwd() .. "/.venv",
-                        vim.fn.getcwd() .. "/venv",
-                        vim.fn.getcwd() .. "/.env",
-                        -- pipenv 虚拟环境
-                        vim.fn.expand("~/.local/share/virtualenvs/*"),
+                        (client.root_dir or vim.fn.getcwd()) .. "/.venv",
+                        (client.root_dir or vim.fn.getcwd()) .. "/venv",
+                        (client.root_dir or vim.fn.getcwd()) .. "/.env",
                     }
-                    local venv = ""
+                    local venv = vim.env.VIRTUAL_ENV or ""
                     for _, path in ipairs(venv_paths) do
-                        if vim.fn.isdirectory(path) == 1 then
+                        if venv == "" and vim.fn.isdirectory(path) == 1 then
                             venv = path
                             break
                         end
@@ -129,16 +124,12 @@ return {
                                     reportUnusedVariable = "warning",
                                     reportUnusedImport = "warning",
                                     reportGeneralTypeIssues = "warning",
-                                    venvPath = venv ~= "" and vim.fn.fnamemodify(venv, ":h") or "",
-                                    venv = venv ~= "" and vim.fn.fnamemodify(venv, ":t") or "",
                                 },
+                                pythonPath = venv ~= "" and (venv .. "/bin/python") or "python3",
                             },
                         },
                     })
 
-                    -- Python 专用快捷键
-                    vim.keymap.set("n", "gT", vim.lsp.buf.type_definition,
-                        vim.tbl_extend("force", opts, { desc = "Python: 跳转到类型定义" }))
                 end
             end
 
@@ -185,34 +176,12 @@ return {
                     cmd = mason_cmd("clangd"),
                     on_attach = on_attach,
                     capabilities = capabilities,
+                    before_init = require("config.toolchain").clangd_before_init,
                 },
             }
 
-            -- ========== clangd：C++20 fallback 配置（同步到官方 YAML） ==========
-            -- clangd 22 已移除 --fallback-flags 命令行参数（传了会 exit 1），
-            -- 改用官方 YAML 配置：全局生效，无 compile_commands.json（fallback）时按 C++20 解析，
-            -- 解决 std::source_location 等 C++20 类型的误报。
-            -- 注意：CompileFlags.Add 也会附加到 compile_commands.json 提供的命令上。
-            -- 每次启动幂等同步到 ~/.config/clangd/config.yaml（纳入 dotfiles 管理）。
-            local clangd_cfg_body = [==[
-# 由 nvim 配置自动生成（lua/plugins/mason.lua）
-# 全局生效：所有项目按 C++20 解析（无 compile_commands.json 时尤其必要）
-CompileFlags:
-  Add: -std=gnu++20
-]==]
-            local clangd_cfg_path = vim.fn.expand("~/.config/clangd/config.yaml")
-            local exists = vim.fn.filereadable(clangd_cfg_path) == 1
-            local same = exists and vim.fn.join(vim.fn.readfile(clangd_cfg_path), "\n") == clangd_cfg_body
-            if not same then
-                vim.fn.mkdir(vim.fn.fnamemodify(clangd_cfg_path, ":h"), "p")
-                vim.fn.writefile(vim.split(clangd_cfg_body, "\n", { plain = true }), clangd_cfg_path)
-            end
-
             -- ✅ 新版启动方式（无废弃警告）
-            for name, config in pairs(servers) do
-                vim.lsp.config(name, config)
-                vim.lsp.enable(name)
-            end
+            require("config.provision").setup_servers(servers)
         end,
     },
 }

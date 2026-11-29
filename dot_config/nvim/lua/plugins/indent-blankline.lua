@@ -18,7 +18,7 @@ return {
         scope = { enabled = true, show_start = false, show_end = false },
     },
     config = function(_, opts)
-        -- 必须用 hook 注册彩虹高亮组：colorscheme 切换（如 base46 的 hi clear）
+        -- 必须用 hook 注册彩虹高亮组：colorscheme 切换时
         -- 会清掉一次性定义的自定义组，ibl 的 highlights.setup 找不到组就会报错并留下空表，
         -- 之后每次刷新都会在 virt_text.lua 索引空表。
         local hooks = require("ibl.hooks")

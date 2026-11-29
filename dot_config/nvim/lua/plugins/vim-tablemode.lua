@@ -3,9 +3,19 @@ return {
     ft = { "markdown", "text" },
     config = function()
         vim.g.table_mode_corner = "|"
-        -- 进入 markdown 时自动打开表格模式（输入 | 自动扩展列宽、对齐）
+        local function enable()
+            vim.cmd("TableModeEnable")
+        end
+        vim.api.nvim_create_autocmd("FileType", {
+            group = vim.api.nvim_create_augroup("ConfigTableMode", { clear = true }),
+            pattern = { "markdown", "text" },
+            callback = enable,
+        })
+        -- lazy.nvim 首次加载时当前缓冲区的 FileType 可能已经触发。
         vim.schedule(function()
-            vim.cmd("TableModeToggle")
+            if vim.bo.filetype == "markdown" or vim.bo.filetype == "text" then
+                enable()
+            end
         end)
     end,
 }

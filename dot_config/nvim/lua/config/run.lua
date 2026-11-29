@@ -12,6 +12,7 @@
 
 local paths = require("config.paths")
 local keymap = vim.keymap
+local shellescape = require("config.shell").quote
 
 -- ======================== 1. 工具函数 ========================
 
@@ -39,7 +40,10 @@ local CMD_COLOR = {
 }
 
 --- 生成带颜色的 echo 命令片段
-local function e(msg, color)
+local function e(msg, color, literal)
+	if literal then
+		return "printf '%b\\n' " .. shellescape((color or ""):gsub("\\\\", "\\") .. msg .. C.reset:gsub("\\\\", "\\"))
+	end
 	return 'echo -e "' .. (color or "") .. msg .. C.reset .. '"'
 end
 
@@ -47,15 +51,33 @@ end
 --- 不直接拼成一条 :terminal 命令：那样有长度上限（约 900 字符即触发 E114/E499），
 --- 且 %、<...>、<(...) 会被 Ex 层展开/误解析。落成脚本文件后，:terminal 只跑一句
 --- 短命令，脚本可任意长、由 bash 自己解析，无 Vim 层转义问题。
-local RUN_SCRIPT_PATH = "/tmp/ihxnan_run.sh"
+-- 命令构建时使用占位符，每次启动都替换为独立且不含 shell 特殊字符的目录。
+local RUN_DIR = "__NVIM_RUN_DIR__"
+local EXECUTABLE = RUN_DIR .. "/program"
 local function run_script(cmds)
-	vim.fn.writefile({ table.concat(cmds, "; ") }, RUN_SCRIPT_PATH)
-	vim.cmd("vsplit | terminal bash " .. RUN_SCRIPT_PATH)
+	local dir = assert(vim.uv.fs_mkdtemp("/tmp/nvim-run-XXXXXX"))
+	local script = dir .. "/run.sh"
+	local lines = vim.tbl_map(function(cmd)
+		return (cmd:gsub(RUN_DIR, function() return dir end))
+	end, cmds)
+	vim.fn.writefile(lines, script)
+	vim.cmd("vnew")
+	local job = vim.fn.jobstart({ "bash", script }, {
+		term = true,
+		on_exit = function()
+			vim.fn.delete(dir, "rf")
+		end,
+	})
+	if job <= 0 then
+		vim.fn.delete(dir, "rf")
+		error("Failed to start runner")
+	end
+	return job
 end
 
 --- 归一化命令：先剥掉 ANSI 颜色码（调试模式下程序输出被 dbg_putchar 包成紫色），再去行尾空白
 local function norm_of(path)
-	return '<(sed -e "s/\\x1b\\[[0-9;]*m//g" -e "s/[[:space:]]*$//" "' .. path .. '")'
+	return '<(sed -e "s/\\x1b\\[[0-9;]*m//g" -e "s/[[:space:]]*$//" ' .. shellescape(path) .. ')'
 end
 
 --- 判题结果行标签：多组时带 [Test k] 前缀，单组时沿用 [Check]
@@ -67,11 +89,11 @@ end
 ---   RUN_OUT  只含程序 stdout（供 diff 与实时显示）
 ---   RUN_RAW  收程序 stderr（dbg 输出；sanitizer 报告已用 log_path 改写到独立日志）
 ---   RUN_HINT 是「sanitizer 日志 + stderr」的合并文件，仅用于提炼 RE 提示
-local RUN_OUT = "/tmp/ihxnan_run.out"
-local RUN_RAW = "/tmp/ihxnan_run.raw"
-local RUN_HINT = "/tmp/ihxnan_hint"
-local ASAN_LOG = "/tmp/ihxnan_asan"
-local UBSAN_LOG = "/tmp/ihxnan_ubsan"
+local RUN_OUT = RUN_DIR .. "/stdout"
+local RUN_RAW = RUN_DIR .. "/stderr"
+local RUN_HINT = RUN_DIR .. "/hint"
+local ASAN_LOG = RUN_DIR .. "/asan"
+local UBSAN_LOG = RUN_DIR .. "/ubsan"
 
 --- 判题单组时限（秒）：rc/rd 用 timeout 包住程序，超时即判 TLE（退出码 124）。
 local TIME_LIMIT = 2
@@ -284,9 +306,9 @@ local function run_code(opts)
 
 	local data_redirect = ""
 	if files == "manual" then
-		data_redirect = ' < "' .. manual_file .. '"'
+		data_redirect = " < " .. shellescape(manual_file)
 	elseif files == "plugin" and #groups > 0 then
-		data_redirect = ' < "' .. paths.in_file(nil, 1) .. '"' -- 单组兜底；rd 清空样例后无重定向
+		data_redirect = " < " .. shellescape(paths.in_file(nil, 1))
 	end
 
 	local data_label = ({ plugin = "plugin data", manual = "manual .txt", none = "no data" })[files]
@@ -310,7 +332,8 @@ local function run_code(opts)
 			.. tle_label
 			.. test_label
 			.. " ━━━",
-		CMD_COLOR[cmd] or C.cyan
+		CMD_COLOR[cmd] or C.cyan,
+		true
 	)
 	print(
 		"🚀 ["
@@ -329,12 +352,14 @@ local function run_code(opts)
 
 	if ft == "cpp" or ft == "c" then
 		local macro = with_macro and " -DIHXNAN" or ""
+		local compiler, standard = require("config.toolchain").compiler(ft)
 		local cmds = {
 			header,
 			sep(C.gray),
-			e("[Compile] g++ -O2 + ASan/UBSan" .. macro .. " ...", C.blue),
+			e("[Compile] " .. compiler .. " " .. standard .. " -O2 + ASan/UBSan" .. macro .. " ...", C.blue),
 			"_tc0=$(date +%s%N)",
-			'g++ -O2 -fsanitize=address,undefined,leak "' .. src .. '" -o a.out' .. macro .. " 2>&1; _cst=$?",
+			compiler .. " " .. standard .. " -O2 -fsanitize=address,undefined,leak "
+				.. shellescape(src) .. " -o " .. EXECUTABLE .. macro .. " 2>&1; _cst=$?",
 			"_tc1=$(date +%s%N); _cms=$(( (_tc1 - _tc0) / 1000000 ))",
 			'if [ "$_cst" -eq 0 ]; then '
 				.. e("[Compile] OK (${_cms} ms)", C.green)
@@ -345,24 +370,19 @@ local function run_code(opts)
 			-- 遍历所有样例组：有 .out 的组对比，无 .out 的组只运行
 			append_multi_tests(cmds, groups, any_out, function(k, lim)
 				-- 用 pty 跑，stdout 变成行缓冲：崩溃前已输出的内容不会丢（stdbuf 与 ASan 冲突）
-				return 'script -qec "'
-					.. lim
-					.. "'./a.out' < '"
-					.. paths.in_file(nil, k)
-					.. "' 2> "
-					.. RUN_RAW
-					.. '" /dev/null'
+				return "SHELL=" .. shellescape(vim.fn.exepath("bash")) .. " script -qec " .. shellescape(
+					lim .. EXECUTABLE .. " < " .. shellescape(paths.in_file(nil, k)) .. " 2> " .. RUN_RAW
+				) .. " /dev/null"
 			end, tle)
 		else
 			table.insert(cmds, "_t0=$(date +%s%N)")
-			table.insert(cmds, "./a.out" .. data_redirect)
+			table.insert(cmds, EXECUTABLE .. data_redirect)
 			table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
 			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan))
 		end
 		vim.list_extend(cmds, {
 			sep(C.gray),
-			e("[Clean] Removing temporary file a.out", C.yellow),
-			"rm -f a.out",
+			e("[Clean] Temporary artifacts are removed on exit", C.yellow),
 			e("[Done] All operations completed", C.green_bold),
 			sep(C.gray),
 			"else " .. e("[Error] Compilation failed — fix the code above", C.red_bold),
@@ -374,28 +394,25 @@ local function run_code(opts)
 			header,
 			sep(C.gray),
 			e("[Check] Syntax checking ...", C.blue),
-			'python3 -B -m py_compile "' .. src .. '" 2>&1',
+			"python3 -c " .. shellescape("import ast,sys,tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])")
+				.. " " .. shellescape(src) .. " 2>&1",
 			"if [ $? -eq 0 ]; then "
 				.. e("[Run] Executing Python" .. (with_data and " (with input data)" or "") .. " ...", C.cyan),
 		}
-		local pycache_clean = "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null"
 		if multi then
 			append_multi_tests(cmds, groups, any_out, function(k, lim)
 				return lim
-					.. 'python3 -u -B "'
-					.. src
-					.. '" < "'
-					.. paths.in_file(nil, k)
-					.. '" 2> '
+					.. "python3 -u -B "
+					.. shellescape(src)
+					.. " < "
+					.. shellescape(paths.in_file(nil, k))
+					.. " 2> "
 					.. RUN_RAW
-					.. " | lolcat"
 			end, tle)
-			table.insert(cmds, pycache_clean)
 		else
 			table.insert(cmds, "_t0=$(date +%s%N)")
-			table.insert(cmds, 'python3 -B "' .. src .. '"' .. data_redirect .. " | lolcat")
+			table.insert(cmds, "python3 -B " .. shellescape(src) .. data_redirect)
 			table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
-			table.insert(cmds, pycache_clean)
 			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan))
 		end
 		vim.list_extend(cmds, {
@@ -412,27 +429,28 @@ local function run_code(opts)
 			return
 		end
 		local class_name = vim.fn.expand("%:t:r")
-		vim.cmd("split | terminal javac % && java " .. class_name .. "; rm -f " .. class_name .. ".class")
+		run_script({ "javac -d " .. RUN_DIR .. " " .. shellescape(src)
+			.. " && java -cp " .. RUN_DIR .. " " .. shellescape(class_name) })
 	elseif ft == "cmake" then
 		if with_data then
 			print("⚠️ CMake: running with data is not supported")
 			return
 		end
 		print("🔧 Building CMake project ...")
-		vim.cmd("split | terminal rm -rf build && mkdir build && cd build && cmake .. && make; $SHELL")
+		run_script({ "cmake -S . -B build && cmake --build build" })
 		vim.cmd("startinsert")
 	elseif ft == "sh" then
 		if with_data then
 			print("⚠️ Shell: running with data is not supported")
 			return
 		end
-		vim.cmd("split | terminal sh %")
+		run_script({ "sh " .. shellescape(src) })
 	elseif ft == "html" then
 		if with_data then
 			print("⚠️ HTML: running with data is not supported")
 			return
 		end
-		vim.cmd("split | terminal chromium %")
+		run_script({ "chromium " .. shellescape(src) })
 	else
 		print("❌ Unsupported filetype: " .. ft)
 	end
@@ -500,4 +518,4 @@ keymap.set("n", "rn", function()
 	run_code({ files = "manual", macro = true, cmd = "rn" })
 end, { desc = "rn：读 <名>.txt 带数据运行（带 -DIHXNAN，不判题）" })
 
-return { e = e, C = C, run_script = run_script, paste_to_data = paste_to_data }
+return { e = e, C = C, run_script = run_script, executable = EXECUTABLE, paste_to_data = paste_to_data }

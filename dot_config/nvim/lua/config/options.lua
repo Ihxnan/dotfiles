@@ -70,8 +70,8 @@ vim.api.nvim_set_hl(0, "NeoTreeNormalNC", { bg = "NONE" }) -- NeoTree非活动�
 vim.o.autochdir = true -- 自动切换工作目录：切换为当前打开文件的所在目录，执行命令更直观
 
 -- ======================== 代码折叠配置（基于TreeSitter） ========================
-opt.foldmethod = 'indent'                   -- 折叠方式：基于缩进（相同缩进归为一组）
-opt.foldexpr = 'nvim_treesitter#foldexpr()' -- 折叠表达式：用TreeSitter计算（更智能）
+opt.foldmethod = 'expr'
+opt.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
 opt.foldlevel = 50                          -- 折叠级别：50（几乎不折叠，仅深层代码折叠）
 opt.foldlevelstart = 50                     -- 打开文件时默认不折叠：避免代码被隐藏
 opt.foldcolumn = '1'                        -- 显示折叠列：宽度1字符（显示±符号，方便操作）

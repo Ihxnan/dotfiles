@@ -9,8 +9,8 @@
 --  功能：Neovim 自定义按键映射 + 窗口/缓冲区管理（代码运行/判题快捷键见 config/run.lua）
 
 -- ======================== 1. 基础配置 ========================
-vim.g.mapleader = " " -- 设置<leader>键为空格（自定义快捷键的前缀）
 local keymap = vim.keymap -- 简化按键映射函数的调用（:help vim.keymap）
+local shellescape = require("config.shell").quote
 local clipboard = require("config.clipboard")
 local paths = require("config.paths") -- 统一推导 .in/.out 数据文件路径（与 companion.lua 共用）
 local run = require("config.run") -- rc/rd/rp/rn/rl 运行/判题引擎与快捷键（见 config/run.lua）
@@ -30,11 +30,14 @@ local run_cuda = function()
 
 	-- 根据文件类型执行对应编译运行命令
 	if filetype == "cuda" or filetype == "c" or filetype == "cpp" then
-		-- 分割窗口并打开终端，执行：
-		-- 1. nvcc编译（指定架构sm_89，适配RTX 30/40系显卡）
-		-- 2. 运行生成的a.out
-		-- 3. 运行后删除a.out临时文件
-		vim.cmd("split | terminal nvcc -arch=sm_89 % && ./a.out && rm -f a.out")
+		-- CUDA 使用 nvcc；普通 C/C++ 使用共享工具链，产物放到独立临时目录。
+		local src = vim.api.nvim_buf_get_name(0)
+		local compiler, standard = require("config.toolchain").compiler(filetype)
+		if vim.fn.fnamemodify(src, ":e") == "cu" then
+			compiler, standard = "nvcc -arch=sm_89", "-std=c++20"
+		end
+		run.run_script({ compiler .. " " .. standard .. " " .. shellescape(src)
+			.. " -o " .. run.executable .. " && " .. run.executable })
 	else
 		-- 非支持类型给出提示
 		print("Unsupported filetype: " .. filetype)
@@ -139,20 +142,19 @@ keymap.set("n", "rk", function()
 		return
 	end
 	vim.cmd("w")
-	local cc = (ft == "c") and "gcc" or "g++"
+	local cc, standard = require("config.toolchain").compiler(ft)
 	local src = vim.fn.expand("%:p")
 	-- main 定义在 <ihxnan> 头文件里，gdb 默认把「含有 main 的文件」当作当前源文件，
 	-- 直接 b 行号会落到头文件上。先 list 本文件，把 gdb 的当前源文件切过来。
-	local gdb_args = " -ex " .. vim.fn.shellescape("set listsize 1")
-		.. " -ex " .. vim.fn.shellescape("list " .. src .. ":1")
-		.. " -ex " .. vim.fn.shellescape("set listsize 10")
+	local gdb_args = " -ex " .. shellescape("set listsize 1")
+		.. " -ex " .. shellescape("list " .. src .. ":1")
+		.. " -ex " .. shellescape("set listsize 10")
 	run.run_script({
 		run.e("[gdb] Compiling with -g -O0 -DIHXNAN ...", run.C.blue),
-		cc .. ' -g -O0 -DIHXNAN "' .. src .. '" -o a.out 2>&1',
+		cc .. " " .. standard .. " -g -O0 -DIHXNAN " .. shellescape(src) .. " -o " .. run.executable .. " 2>&1",
 		"if [ $? -eq 0 ]; then " .. run.e("[gdb] Starting gdb (quit with q)", run.C.cyan),
-		"gdb ./a.out" .. gdb_args,
+		"gdb " .. run.executable .. gdb_args,
 		"fi",
-		"rm -f a.out",
 	})
 end, { desc = "rk：编译（-DIHXNAN）并用 gdb 调试当前文件" })
 keymap.set(
@@ -207,7 +209,6 @@ keymap.set(
 	":w<CR><C-w>v:terminal fish -l<CR>ireasonix<CR>",
 	{ desc = "Leader+i：保存并打开reasonix工具" }
 )
-keymap.set({ "n", "t" }, "<A-t>", "<Cmd>ToggleTerm<CR>", { desc = "Alt+t：切换 toggleterm 悬浮终端" })
 keymap.set(
 	"n",
 	"<F6>",

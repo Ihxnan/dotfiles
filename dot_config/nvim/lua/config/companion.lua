@@ -9,8 +9,7 @@
 --  功能：Competitive Companion 本地监听器（替代现成插件）
 --        浏览器扩展「Competitive Companion」点绿色 + 后，会把题目解析成 JSON
 --        POST 到 http://127.0.0.1:27121/ ；本模块接住它并落盘：
---          第 1 组样例 input → <源文件>.in        output → <源文件>.out
---          第 n 组样例(>=2) input → <源文件>.n.in  output → <源文件>.n.out
+--          第 n 组样例 input → <源文件>.n.in  output → <源文件>.n.out（n 从 1 起）
 --        路径规则与 keymaps.lua 的 rd/rc 完全一致（见 config.paths）。
 --        注意：目标按「当前 nvim 缓冲区」推导，收题前请把对应源文件切到前台。
 
@@ -19,7 +18,7 @@ local paths = require("config.paths")
 local M = {}
 
 -- 监听端口：Competitive Companion 默认会往这组端口 POST，27121 是其中之一，无需改扩展。
-M.PORT = 27121
+M.PORT = tonumber(vim.g.companion_port) or 27121
 
 -- vim.uv 句柄（防止重复启动）
 M._server = nil
@@ -77,6 +76,10 @@ function M.handle(body)
 		vim.notify("Competitive Companion: this problem has no sample tests", vim.log.levels.WARN)
 		return
 	end
+	if vim.api.nvim_buf_get_name(0) == "" or vim.bo.buftype ~= "" then
+		vim.notify("Competitive Companion: 请先切换到要接收样例的源文件", vim.log.levels.WARN)
+		return
+	end
 
 	-- 收新题前先清掉同名旧样例：上次可能比这次多几组，残留的 .N.in/.N.out 会干扰 rc/rd 判题
 	paths.clear_tests(0)
@@ -132,7 +135,7 @@ local function on_client(client)
 end
 
 --- 启动监听（重复调用无副作用）
-function M.setup()
+function M.start(quiet)
 	if M._server then
 		return
 	end
@@ -142,15 +145,18 @@ function M.setup()
 
 	local ok, ret, err = pcall(server.bind, server, "127.0.0.1", M.PORT)
 	if not ok or not ret then
-		vim.notify(
-			string.format("Competitive Companion: listen failed (port %d maybe in use): %s", M.PORT, tostring(err or ret)),
-			vim.log.levels.WARN
-		)
+		M._last_error = tostring(err or ret)
+		if not (quiet and M._last_error:find("EADDRINUSE", 1, true)) then
+			vim.notify(
+				string.format("Competitive Companion: 端口 %d 不可用（%s）。其他实例接收中时，请在该实例收题；可用 :CompanionStop 释放端口。", M.PORT, M._last_error),
+				vim.log.levels.WARN
+			)
+		end
 		server:close()
 		return
 	end
 
-	server:listen(128, function(listen_err)
+	local listening, listen_error = server:listen(128, function(listen_err)
 		if listen_err then
 			return
 		end
@@ -158,9 +164,41 @@ function M.setup()
 		server:accept(client)
 		on_client(client)
 	end)
+	if not listening then
+		M._last_error = tostring(listen_error)
+		server:close()
+		vim.notify("Competitive Companion: " .. M._last_error, vim.log.levels.WARN)
+		return
+	end
 
 	M._server = server
+	M._last_error = nil
 	vim.notify(string.format("Competitive Companion listening on http://127.0.0.1:%d/", M.PORT), vim.log.levels.INFO)
+end
+
+function M.stop()
+	if M._server then
+		M._server:close()
+		M._server = nil
+	end
+end
+
+function M.setup()
+	vim.api.nvim_create_user_command("CompanionStart", function() M.start(false) end, {})
+	vim.api.nvim_create_user_command("CompanionStop", M.stop, {})
+	vim.api.nvim_create_user_command("CompanionStatus", function()
+		vim.notify(string.format("Competitive Companion: %s，端口 %d%s",
+			M._server and "当前实例正在接收" or "当前实例未接收",
+			M.PORT, M._last_error and ("（" .. M._last_error .. "）") or ""))
+	end, {})
+	vim.api.nvim_create_autocmd("VimLeavePre", {
+		group = vim.api.nvim_create_augroup("ConfigCompanion", { clear = true }),
+		callback = M.stop,
+	})
+	-- 首个实例接收样例，后续实例安静跳过；可先 Stop 再在目标实例 Start。
+	if vim.g.companion_autostart ~= false then
+		M.start(true)
+	end
 end
 
 return M

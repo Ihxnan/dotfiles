@@ -1,4 +1,6 @@
 return {
     "wsdjeg/vim-fetch",
-    vim.keymap.set("n", "<leader><CR>", "gF"),
+    init = function()
+        vim.keymap.set("n", "<leader><CR>", "gF", { desc = "打开文件并跳转行列" })
+    end,
 }
