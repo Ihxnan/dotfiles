@@ -165,10 +165,10 @@ end
 --- run_of(k) 返回该组「把程序结果打到 stdout」的命令（不含 tee/对比）。
 --- tle: 单组时限（秒），nil 表示不限时；超时（timeout 退出码 124）判 TLE，其余非 0 退出码判 RE
 --- RE 时只保留程序 stdout（崩溃前已输出的部分），stderr 的 ASan/gdb 报告不打印，仅用于提炼提示
-local function append_multi_tests(cmds, groups, any_out, run_of, tle)
+local function append_multi_tests(cmds, groups, run_of, tle)
 	local total = #groups
 	local lim = tle and ("timeout " .. tle .. " ") or ""
-	table.insert(cmds, "_ac=0; _wa=0; _tle=0; _re=0; _t_all0=$(date +%s%N)")
+	table.insert(cmds, "_ac=0; _wa=0; _tle=0; _re=0; _unchecked=0; _t_all0=$(date +%s%N)")
 	for _, k in ipairs(groups) do
 		local out_k = paths.out_file(nil, k)
 		if total > 1 then
@@ -205,10 +205,10 @@ local function append_multi_tests(cmds, groups, any_out, run_of, tle)
 				cmds,
 				'if [ "$_st" -eq 124 ]; then '
 					.. e(label_of(k, total, "✗ Time Limit Exceeded (TLE)") .. " (${_ms} ms)", C.red_bold, false, label_of(k, total, "TLE") .. " ${_ms}ms")
-					.. "; _tle=$(( _tle + 1 )); _wa=$(( _wa + 1 )); elif [ \"$_st\" -ne 0 ]; then "
+					.. "; _tle=$(( _tle + 1 )); elif [ \"$_st\" -ne 0 ]; then "
 					.. e(label_of(k, total, "✗ Runtime Error (exit $_st)") .. " (${_ms} ms)", C.red_bold, false, label_of(k, total, "RE $_st") .. " ${_ms}ms")
 					.. "; " .. re_hint()
-					.. "; _re=$(( _re + 1 )); _wa=$(( _wa + 1 )); elif diff -q -B "
+					.. "; _re=$(( _re + 1 )); elif diff -q -B "
 					.. norm_of(out_k)
 					.. " "
 					.. norm_of(RUN_OUT)
@@ -242,21 +242,34 @@ local function append_multi_tests(cmds, groups, any_out, run_of, tle)
 					.. " ] && grep -vE 'runtime error:|DEADLYSIGNAL|^==[0-9]+==|^=+$' "
 					.. RUN_RAW
 			)
-			if any_out and total > 1 then
-				table.insert(cmds, e(label_of(k, total, "- no .out, run only") .. " (${_ms} ms)", C.yellow, false, label_of(k, total, "run only") .. " ${_ms}ms"))
-			end
+			table.insert(cmds, 'if [ "$_st" -eq 124 ]; then '
+				.. e(label_of(k, total, "TLE") .. " (${_ms} ms)", C.red_bold)
+				.. '; _tle=$((_tle + 1)); elif [ "$_st" -ne 0 ]; then '
+				.. e(label_of(k, total, "Runtime Error (exit $_st)") .. " (${_ms} ms)", C.red_bold)
+				.. "; " .. re_hint() .. "; _re=$((_re + 1)); else "
+				.. e(label_of(k, total, "unverified (no .out)") .. " (${_ms} ms)", C.yellow)
+				.. "; _unchecked=$((_unchecked + 1)); fi")
 		end
 	end
-	if any_out and total > 1 then
+	if total > 1 then
 		table.insert(
 			cmds,
-			'_t_all1=$(date +%s%N); _mall=$(( (_t_all1 - _t_all0) / 1000000 )); if [ "$_wa" -eq 0 ]; then '
+			'_t_all1=$(date +%s%N); _mall=$(( (_t_all1 - _t_all0) / 1000000 )); if [ "$((_wa + _tle + _re + _unchecked))" -eq 0 ]; then '
 				.. e("All tests passed ($_ac) (${_mall} ms)", C.green_bold, false, "AC $_ac | ${_mall}ms")
 				.. "; else "
-				.. e("$_ac passed / $_wa failed / $_tle TLE / $_re RE (${_mall} ms)", C.red_bold, false, "AC $_ac / FAIL $_wa / TLE $_tle / RE $_re")
+				.. e("$_ac passed / $_wa failed / $_tle TLE / $_re RE / $_unchecked unverified (${_mall} ms)", C.yellow, false, "AC $_ac / FAIL $_wa / TLE $_tle / RE $_re / UNVERIFIED $_unchecked")
 				.. "; fi"
 		)
 	end
+	table.insert(cmds, "_result=0; [ $((_wa + _tle + _re)) -eq 0 ] || _result=1")
+end
+
+local function append_run_status(cmds)
+	table.insert(cmds, "_result=$?")
+	table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
+	table.insert(cmds, 'if [ "$_result" -eq 0 ]; then '
+		.. e("[Run] finished in ${_ms} ms", C.cyan, false, "[Run] ${_ms}ms")
+		.. "; else " .. e("[Error] Runtime Error (exit $_result)", C.red_bold, false, "[Error] exit $_result") .. "; fi")
 end
 
 -- ======================== 2. 运行/判题引擎 ========================
@@ -285,6 +298,10 @@ local function run_code(opts)
 	local src = vim.fn.expand("%:p") -- 当前源文件绝对路径（写进脚本用，不依赖 Ex 层 %）
 	local macro_label = with_macro and "-DIHXNAN" or "no macro"
 	local manual_file = paths.txt_file() -- 手动数据文件 <名>.txt
+	if files == "manual" and vim.fn.filereadable(manual_file) == 0 then
+		vim.notify("输入文件不存在，请先用 cp/rp 写入数据，或用 cd 编辑：" .. manual_file, vim.log.levels.WARN)
+		return
+	end
 
 	-- 插件样例组：<名>.1.in / <名>.2.in …（连续，遇缺即止）
 	local groups = {}
@@ -358,7 +375,7 @@ local function run_code(opts)
 		}
 		if multi then
 			-- 遍历所有样例组：有 .out 的组对比，无 .out 的组只运行
-			append_multi_tests(cmds, groups, any_out, function(k, lim)
+			append_multi_tests(cmds, groups, function(k, lim)
 				-- 用 pty 跑，stdout 变成行缓冲：崩溃前已输出的内容不会丢（stdbuf 与 ASan 冲突）
 				return "SHELL=" .. shellescape(vim.fn.exepath("bash")) .. " script -qec " .. shellescape(
 					lim .. EXECUTABLE .. " < " .. shellescape(paths.in_file(nil, k)) .. " 2> " .. RUN_RAW
@@ -367,16 +384,17 @@ local function run_code(opts)
 		else
 			table.insert(cmds, "_t0=$(date +%s%N)")
 			table.insert(cmds, EXECUTABLE .. data_redirect)
-			table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
-			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan, false, "[Run] ${_ms}ms"))
+			append_run_status(cmds)
 		end
 		vim.list_extend(cmds, {
 			sep(C.gray),
 			e("[Clean] Temporary artifacts are removed on exit", C.yellow, false, "[Clean] Temporary files"),
-			e("[Done] All operations completed", C.green_bold, false, "[Done]"),
+			'if [ "$_result" -eq 0 ]; then ' .. e("[Done] All operations completed", C.green_bold, false, "[Done]") .. "; fi",
 			sep(C.gray),
 			"else " .. e("[Error] Compilation failed — fix the code above", C.red_bold, false, "[Error] Compilation failed"),
+			"_result=$_cst",
 			"fi",
+			"exit $_result",
 		})
 		run_script(cmds)
 	elseif ft == "python" then
@@ -386,11 +404,11 @@ local function run_code(opts)
 			e("[Check] Syntax checking ...", C.blue, false, "[Check] Python syntax"),
 			"python3 -c " .. shellescape("import ast,sys,tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])")
 				.. " " .. shellescape(src) .. " 2>&1",
-			"if [ $? -eq 0 ]; then "
+			"_result=$?; if [ $_result -eq 0 ]; then "
 				.. e("[Run] Executing Python" .. (with_data and " (with input data)" or "") .. " ...", C.cyan, false, "[Run] Python"),
 		}
 		if multi then
-			append_multi_tests(cmds, groups, any_out, function(k, lim)
+			append_multi_tests(cmds, groups, function(k, lim)
 				return lim
 					.. "python3 -u -B "
 					.. shellescape(src)
@@ -402,15 +420,15 @@ local function run_code(opts)
 		else
 			table.insert(cmds, "_t0=$(date +%s%N)")
 			table.insert(cmds, "python3 -B " .. shellescape(src) .. data_redirect)
-			table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
-			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan, false, "[Run] ${_ms}ms"))
+			append_run_status(cmds)
 		end
 		vim.list_extend(cmds, {
 			sep(C.gray),
-			e("[Done] Python finished", C.green_bold, false, "[Done] Python"),
+			'if [ "$_result" -eq 0 ]; then ' .. e("[Done] Python finished", C.green_bold, false, "[Done] Python") .. "; fi",
 			sep(C.gray),
 			"else " .. e("[Error] Syntax error — fix the code above", C.red_bold, false, "[Error] Syntax error"),
 			"fi",
+			"exit $_result",
 		})
 		run_script(cmds)
 	elseif ft == "java" then
@@ -459,10 +477,14 @@ local paste_to_data = function()
 	local content = vim.fn.getreg("+")
 	if not content or content == "" then
 		print("⚠️ Clipboard empty, skipped")
-		return
+		return false
 	end
 	local data_file = paths.txt_file() -- 手动数据文件 <名>.txt
-	paths.ensure_dir(data_file)
+	local made, err = pcall(paths.ensure_dir, data_file)
+	if not made then
+		vim.notify("无法创建数据目录：" .. tostring(err), vim.log.levels.ERROR)
+		return false
+	end
 	local file = io.open(data_file, "w")
 	if file then
 		-- 确保末尾有换行符，避免 C++ 的 gc() 读到 EOF 后死循环
@@ -470,13 +492,19 @@ local paste_to_data = function()
 		if not to_write:match("\n$") then
 			to_write = to_write .. "\n"
 		end
-		file:write(to_write)
-		file:close()
+		local written, write_error = file:write(to_write)
+		local closed, close_error = file:close()
+		if not written or not closed then
+			vim.notify("数据写入失败：" .. tostring(write_error or close_error), vim.log.levels.ERROR)
+			return false
+		end
 		local lines = vim.fn.substitute(content, "[^\\n]", "", "g")
 		local line_count = #lines + 1
 		print("✅ Wrote " .. line_count .. " lines to " .. data_file .. " (" .. content:len() .. " bytes)")
+		return true
 	else
 		print("❌ Error: cannot open data file for writing: " .. data_file)
+		return false
 	end
 end
 
@@ -498,10 +526,9 @@ end, { desc = "rd：插件样例全部判题（带 -DIHXNAN，对比 .N.out）" 
 keymap.set("n", "rp", function()
 	-- 粘贴剪贴板到 <名>.txt，再带数据运行（带 -DIHXNAN，不判题）
 	vim.cmd("w")
-	paste_to_data()
-	vim.defer_fn(function()
+	if paste_to_data() then
 		run_code({ files = "manual", macro = true, cmd = "rp" })
-	end, 50)
+	end
 end, { desc = "rp：粘贴剪贴板到 <名>.txt 后带数据运行（带 -DIHXNAN）" })
 keymap.set("n", "rn", function()
 	-- 读 <名>.txt 带数据运行（带 -DIHXNAN，不判题）——即加插件前的 rd
