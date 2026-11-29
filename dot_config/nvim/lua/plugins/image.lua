@@ -12,6 +12,7 @@ return {
 
 			image = {
 				enabled = true,
+				math = { enabled = false }, -- 公式统一由 render-markdown 渲染
 				-- 支持的格式默认已含 pdf/png/jpg/gif/webp/mp4 等
 				doc = {
 					enabled = true, -- markdown/html/norg 等文档内联渲染图片

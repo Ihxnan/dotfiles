@@ -3,13 +3,13 @@ return {
 	ft = "markdown",
 	dependencies = {
 		"nvim-treesitter/nvim-treesitter",
-		"nvim-mini/mini.nvim", -- for mini.icons
+		"nvim-tree/nvim-web-devicons",
 	},
 	---@module 'render-markdown'
 	---@type render.md.UserConfig
 	opts = {
 		-- 文件类型：仅对 Markdown 及相关文件启用
-		file_types = { "markdown", "norg", "rmd", "org", "vimwiki", "pandoc" },
+		file_types = { "markdown" },
 		-- ============ 渲染模块 ============
 
 		-- 标题：用彩色高亮代替 #
@@ -27,7 +27,8 @@ return {
 		-- 代码块：带背景底色 + 语言标签
 		code = {
 			enabled = true,
-			style = "full_width",           -- 块状填充
+			style = "full",
+			width = "full",
 			position = "left",
 			language_pad = 1,
 			language_icon = true,
@@ -51,7 +52,6 @@ return {
 		-- 复选框：渲染为真实复选框外观
 		checkbox = {
 			enabled = true,
-			position = "inline",
 			unchecked = {
 				icon = " ",
 				highlight = "RenderMarkdownUnchecked",
@@ -64,9 +64,9 @@ return {
 		},
 
 		-- 表格：对齐列宽
-		table = {
+		pipe_table = {
 			enabled = true,
-			style = "full_width",
+			style = "full",
 		},
 
 		-- 链接：显示图标，可自定义域名图标
@@ -99,10 +99,7 @@ return {
 		-- 引用块 / Callout（使用默认配置，已涵盖 GitHub + Obsidian 类型）
 		-- callout = {},
 
-		-- 图片预览（需 image.nvim 配合）
-		image = {
-			enabled = true,
-		},
+		-- 图片预览由 snacks.image 提供。
 
 		-- LaTeX 数学公式渲染
 		latex = {
@@ -110,7 +107,7 @@ return {
 		},
 
 		-- 行内格式：加粗 / 斜体 / 行内代码
-		markdown_highlight = {
+		inline_highlight = {
 			enabled = true,
 		},
 
@@ -119,15 +116,14 @@ return {
 		-- 渲染完成后自动隐藏渲染标记
 		anti_conceal = {
 			enabled = true,
-			ignore = { "markdown" },
 		},
 
-		-- 进入插入模式时暂时隐藏渲染
-		clear_after_insert = {
-			enabled = false,         -- 设 true 则在插入模式下隐藏渲染效果
-		},
+		-- 插入模式显示原文。
+		render_modes = { "n", "c" },
 
 		-- 排除列表：不对某些缓冲区渲染
-		excluded_buftypes = { "nofile", "prompt", "popup" },
+		ignore = function(buf)
+			return vim.bo[buf].buftype ~= ""
+		end,
 	},
 }

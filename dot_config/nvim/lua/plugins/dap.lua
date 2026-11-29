@@ -186,9 +186,9 @@ return {
 			local function build()
 				vim.cmd("write")
 				local src = vim.fn.expand("%:p")
-				local out = vim.fn.fnamemodify(src, ":r")
-				local cc = (vim.bo.filetype == "c") and "gcc" or "g++"
-				local msg = vim.fn.system({ cc, "-g", "-O0", "-DIHXNAN", src, "-o", out })
+				local out = vim.fn.tempname()
+				local cc, standard = require("config.toolchain").compiler(vim.bo.filetype)
+				local msg = vim.fn.system({ cc, standard, "-g", "-O0", "-DIHXNAN", src, "-o", out })
 				if vim.v.shell_error ~= 0 then
 					vim.fn.setqflist({}, " ", {
 						title = "编译失败",

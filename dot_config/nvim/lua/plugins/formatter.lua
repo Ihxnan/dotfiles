@@ -2,20 +2,19 @@ return {
 	-- ====================== 统一格式化引擎（conform.nvim） ======================
 	{
 		"stevearc/conform.nvim",
-		event = { "BufWritePre" },
 		cmd = { "ConformInfo" },
 		keys = {
 			{
 				"<Tab>",
 				function()
-					require("conform").format({ async = true, lsp_fallback = true })
+					require("conform").format({ async = true, lsp_format = "fallback" })
 				end,
 				desc = "格式化当前文件",
 			},
 			{
 				"<leader>f",
 				function()
-					require("conform").format({ async = true, lsp_fallback = true })
+					require("conform").format({ async = true, lsp_format = "fallback" })
 				end,
 				desc = "格式化当前文件",
 			},
@@ -86,7 +85,11 @@ return {
 						if found ~= "" then
 							return {}
 						end
-						return { "--style=file:" .. vim.fn.expand("~/.clang-format") }
+						local fallback = vim.fn.expand("~/.clang-format")
+						if vim.fn.filereadable(fallback) == 1 then
+							return { "--style=file:" .. fallback }
+						end
+						return {} -- 新机器没有个人配置时采用 clang-format 默认风格。
 					end,
 				},
 
@@ -112,7 +115,7 @@ return {
 					-- prettierd 参数解析要求 --key=value 格式（不能用 --key value 分开传）
 					args = function(_, ctx)
 						local ft = vim.bo[ctx.buf].filetype
-						local base = { "--stdin-filepath", ctx.filename }
+						local base = { ctx.filename }
 						if ft == "markdown" or ft == "yaml" then
 							vim.list_extend(base, { "--print-width=100", "--tab-width=4" })
 						else

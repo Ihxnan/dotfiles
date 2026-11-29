@@ -71,11 +71,16 @@ end
 --- @return number 实际删除的文件数
 function M.clear_tests(bufnr)
 	local parent, stem = M.parts(bufnr)
-	local prefix = join(parent, stem) .. ".*."
+	local dir = vim.fs.dirname(join(parent, stem))
+	if vim.fn.isdirectory(dir) == 0 then
+		return 0
+	end
+	local pattern = "^" .. stem:gsub("(%W)", "%%%1") .. "%.%d+%.([a-z]+)$"
 	local deleted = 0
-	for _, ext in ipairs({ "in", "out" }) do
-		for _, f in ipairs(vim.fn.glob(prefix .. ext, false, true)) do
-			if vim.fn.delete(f) == 0 then
+	for name, kind in vim.fs.dir(dir) do
+		local ext = name:match(pattern)
+		if kind ~= "directory" and (ext == "in" or ext == "out") then
+			if vim.fn.delete(vim.fs.joinpath(dir, name)) == 0 then
 				deleted = deleted + 1
 			end
 		end
