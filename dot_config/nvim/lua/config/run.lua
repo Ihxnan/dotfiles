@@ -13,6 +13,7 @@
 local paths = require("config.paths")
 local keymap = vim.keymap
 local shellescape = require("config.shell").quote
+local ui_script = vim.fs.joinpath(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)), "run_ui.sh")
 
 -- ======================== 1. 工具函数 ========================
 
@@ -40,11 +41,10 @@ local CMD_COLOR = {
 }
 
 --- 生成带颜色的 echo 命令片段
-local function e(msg, color, literal)
-	if literal then
-		return "printf '%b\\n' " .. shellescape((color or ""):gsub("\\\\", "\\") .. msg .. C.reset:gsub("\\\\", "\\"))
-	end
-	return 'echo -e "' .. (color or "") .. msg .. C.reset .. '"'
+local function e(msg, color, literal, compact)
+	local text = literal and shellescape(msg) or ('"' .. msg .. '"')
+	return "_ui_msg " .. shellescape((color or ""):gsub("\\\\", "\\")) .. " " .. text
+		.. (compact and (' "' .. compact .. '"') or "")
 end
 
 --- 将命令列表写成临时脚本再执行。
@@ -60,6 +60,7 @@ local function run_script(cmds)
 	local lines = vim.tbl_map(function(cmd)
 		return (cmd:gsub(RUN_DIR, function() return dir end))
 	end, cmds)
+	table.insert(lines, 1, "source " .. shellescape(ui_script))
 	vim.fn.writefile(lines, script)
 	vim.cmd("vnew")
 	local job = vim.fn.jobstart({ "bash", script }, {
@@ -99,9 +100,8 @@ local UBSAN_LOG = RUN_DIR .. "/ubsan"
 local TIME_LIMIT = 2
 
 --- 输出美化：统一分隔线 + 彩色 unified diff（rc/rd/rn/rp/rl 共用）
-local SEP = "──────────────────────────────────────────────────────────"
 local function sep(color)
-	return e(SEP, color or C.gray)
+	return "_ui_rule " .. shellescape((color or C.gray):gsub("\\\\", "\\"))
 end
 
 --- 彩色 unified diff：+ 绿 / - 红；去掉两行文件头，最多 40 行
@@ -110,7 +110,9 @@ local function colored_diff(expected)
 		.. norm_of(expected)
 		.. " "
 		.. norm_of(RUN_OUT)
-		.. " 2>/dev/null | tail -n +3 | head -n 40 | sed -e $'s/^\\+/\\033[32m+/' -e $'s/^-/\\033[31m-/' -e $'s/$/\\033[0m/'"
+		.. " 2>/dev/null | tail -n +3 | head -n 40 | while IFS= read -r _diff_line; do "
+		.. "case \"$_diff_line\" in +*) _diff_color='\\033[32m';; -*) _diff_color='\\033[31m';; *) _diff_color='';; esac; "
+		.. "_ui_msg \"$_diff_color\" \"$_diff_line\"; done"
 end
 
 --- 从 RUN_RAW 提炼 RE 原因，并翻译成通俗中文提示
@@ -135,7 +137,7 @@ local function re_hint()
 		.. " 2>/dev/null | sed -e 's/^==[0-9]*==//' -e 's/^The signal is caused by //' -e 's/\\.$//'); "
 		.. "if [ -n \"$_rh\" ]; then "
 		.. "[ -z \"$_ra\" ] || _rh=\"$_rh ($_ra)\"; "
-		.. "printf '  \\033[90m↳ %s\\033[0m\\n' \"$_rh\"; fi; "
+		.. "_ui_msg '\\033[90m' \"↳ $_rh\"; fi; "
 		.. "_tip=''; "
 		.. "case \"$_rh\" in "
 		.. "*buffer-overflow*|*out*of*bounds*) _tip='数组越界：检查下标是否越界（a[n]、<= n、数组开小）' ;; "
@@ -156,7 +158,7 @@ local function re_hint()
 		.. "*AssertionError*) _tip='断言失败：检查 assert 条件' ;; "
 		.. "esac; "
 		.. "[ -n \"$_tip\" ] || _tip=\"程序异常退出（exit $_st）：可能是越界/空指针/除零，检查对应代码逻辑\"; "
-		.. "printf '  \\033[33m↳ %s\\033[0m\\n' \"$_tip\""
+		.. "_ui_msg '\\033[33m' \"↳ $_tip\""
 end
 
 --- 追加「多组遍历判题」的命令块（C/C++、python 共用）。
@@ -202,18 +204,18 @@ local function append_multi_tests(cmds, groups, any_out, run_of, tle)
 			table.insert(
 				cmds,
 				'if [ "$_st" -eq 124 ]; then '
-					.. e(label_of(k, total, "✗ Time Limit Exceeded (TLE)") .. " (${_ms} ms)", C.red_bold)
+					.. e(label_of(k, total, "✗ Time Limit Exceeded (TLE)") .. " (${_ms} ms)", C.red_bold, false, label_of(k, total, "TLE") .. " ${_ms}ms")
 					.. "; _tle=$(( _tle + 1 )); _wa=$(( _wa + 1 )); elif [ \"$_st\" -ne 0 ]; then "
-					.. e(label_of(k, total, "✗ Runtime Error (exit $_st)") .. " (${_ms} ms)", C.red_bold)
+					.. e(label_of(k, total, "✗ Runtime Error (exit $_st)") .. " (${_ms} ms)", C.red_bold, false, label_of(k, total, "RE $_st") .. " ${_ms}ms")
 					.. "; " .. re_hint()
 					.. "; _re=$(( _re + 1 )); _wa=$(( _wa + 1 )); elif diff -q -B "
 					.. norm_of(out_k)
 					.. " "
 					.. norm_of(RUN_OUT)
 					.. " >/dev/null 2>&1; then "
-					.. e(label_of(k, total, "✓ Accepted") .. " (${_ms} ms)", C.green)
+					.. e(label_of(k, total, "✓ Accepted") .. " (${_ms} ms)", C.green, false, label_of(k, total, "AC") .. " ${_ms}ms")
 					.. "; _ac=$(( _ac + 1 )); else "
-					.. e(label_of(k, total, "✗ Wrong Answer") .. " (${_ms} ms)", C.red)
+					.. e(label_of(k, total, "✗ Wrong Answer") .. " (${_ms} ms)", C.red, false, label_of(k, total, "WA") .. " ${_ms}ms")
 					.. "; _wa=$(( _wa + 1 )); "
 					.. colored_diff(out_k)
 					.. "; fi"
@@ -241,7 +243,7 @@ local function append_multi_tests(cmds, groups, any_out, run_of, tle)
 					.. RUN_RAW
 			)
 			if any_out and total > 1 then
-				table.insert(cmds, e(label_of(k, total, "- no .out, run only") .. " (${_ms} ms)", C.yellow))
+				table.insert(cmds, e(label_of(k, total, "- no .out, run only") .. " (${_ms} ms)", C.yellow, false, label_of(k, total, "run only") .. " ${_ms}ms"))
 			end
 		end
 	end
@@ -249,9 +251,9 @@ local function append_multi_tests(cmds, groups, any_out, run_of, tle)
 		table.insert(
 			cmds,
 			'_t_all1=$(date +%s%N); _mall=$(( (_t_all1 - _t_all0) / 1000000 )); if [ "$_wa" -eq 0 ]; then '
-				.. e("═══ All tests passed ($_ac) ═══ (${_mall} ms)", C.green_bold)
+				.. e("All tests passed ($_ac) (${_mall} ms)", C.green_bold, false, "AC $_ac | ${_mall}ms")
 				.. "; else "
-				.. e("═══ $_ac passed / $_wa failed / $_tle TLE / $_re RE ═══ (${_mall} ms)", C.red_bold)
+				.. e("$_ac passed / $_wa failed / $_tle TLE / $_re RE (${_mall} ms)", C.red_bold, false, "AC $_ac / FAIL $_wa / TLE $_tle / RE $_re")
 				.. "; fi"
 		)
 	end
@@ -319,22 +321,10 @@ local function run_code(opts)
 	-- 头部标注：命令名 + 专属色（正文仍用语义色）
 	local tag = cmd or "run"
 	local file_label = vim.fn.expand("%:t")
-	local header = e(
-		"━━━ ["
-			.. tag
-			.. "] "
-			.. file_label
-			.. "  ·  "
-			.. data_label
-			.. "  ·  "
-			.. macro_label
-			.. check_label
-			.. tle_label
-			.. test_label
-			.. " ━━━",
-		CMD_COLOR[cmd] or C.cyan,
-		true
-	)
+	local header = "_ui_header " .. table.concat(vim.tbl_map(shellescape, {
+		(CMD_COLOR[cmd] or C.cyan):gsub("\\\\", "\\"), tag, file_label,
+		data_label, macro_label, check_label .. tle_label .. test_label,
+	}), " ")
 	print(
 		"🚀 ["
 			.. tag
@@ -356,15 +346,15 @@ local function run_code(opts)
 		local cmds = {
 			header,
 			sep(C.gray),
-			e("[Compile] " .. compiler .. " " .. standard .. " -O2 + ASan/UBSan" .. macro .. " ...", C.blue),
+			e("[Compile] " .. compiler .. " " .. standard .. " -O2 + ASan/UBSan" .. macro .. " ...", C.blue, false, "[Compile] " .. compiler .. " " .. standard),
 			"_tc0=$(date +%s%N)",
 			compiler .. " " .. standard .. " -O2 -fsanitize=address,undefined,leak "
 				.. shellescape(src) .. " -o " .. EXECUTABLE .. macro .. " 2>&1; _cst=$?",
 			"_tc1=$(date +%s%N); _cms=$(( (_tc1 - _tc0) / 1000000 ))",
 			'if [ "$_cst" -eq 0 ]; then '
-				.. e("[Compile] OK (${_cms} ms)", C.green)
+				.. e("[Compile] OK (${_cms} ms)", C.green, false, "[Compile] OK ${_cms}ms")
 				.. "; "
-				.. e("[Run] Program output:", C.cyan),
+				.. e("[Run] Program output:", C.cyan, false, "[Run] Output:"),
 		}
 		if multi then
 			-- 遍历所有样例组：有 .out 的组对比，无 .out 的组只运行
@@ -378,14 +368,14 @@ local function run_code(opts)
 			table.insert(cmds, "_t0=$(date +%s%N)")
 			table.insert(cmds, EXECUTABLE .. data_redirect)
 			table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
-			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan))
+			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan, false, "[Run] ${_ms}ms"))
 		end
 		vim.list_extend(cmds, {
 			sep(C.gray),
-			e("[Clean] Temporary artifacts are removed on exit", C.yellow),
-			e("[Done] All operations completed", C.green_bold),
+			e("[Clean] Temporary artifacts are removed on exit", C.yellow, false, "[Clean] Temporary files"),
+			e("[Done] All operations completed", C.green_bold, false, "[Done]"),
 			sep(C.gray),
-			"else " .. e("[Error] Compilation failed — fix the code above", C.red_bold),
+			"else " .. e("[Error] Compilation failed — fix the code above", C.red_bold, false, "[Error] Compilation failed"),
 			"fi",
 		})
 		run_script(cmds)
@@ -393,11 +383,11 @@ local function run_code(opts)
 		local cmds = {
 			header,
 			sep(C.gray),
-			e("[Check] Syntax checking ...", C.blue),
+			e("[Check] Syntax checking ...", C.blue, false, "[Check] Python syntax"),
 			"python3 -c " .. shellescape("import ast,sys,tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])")
 				.. " " .. shellescape(src) .. " 2>&1",
 			"if [ $? -eq 0 ]; then "
-				.. e("[Run] Executing Python" .. (with_data and " (with input data)" or "") .. " ...", C.cyan),
+				.. e("[Run] Executing Python" .. (with_data and " (with input data)" or "") .. " ...", C.cyan, false, "[Run] Python"),
 		}
 		if multi then
 			append_multi_tests(cmds, groups, any_out, function(k, lim)
@@ -413,13 +403,13 @@ local function run_code(opts)
 			table.insert(cmds, "_t0=$(date +%s%N)")
 			table.insert(cmds, "python3 -B " .. shellescape(src) .. data_redirect)
 			table.insert(cmds, "_t1=$(date +%s%N); _ms=$(( (_t1 - _t0) / 1000000 ))")
-			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan))
+			table.insert(cmds, e("[Run] finished in ${_ms} ms", C.cyan, false, "[Run] ${_ms}ms"))
 		end
 		vim.list_extend(cmds, {
 			sep(C.gray),
-			e("[Done] Python finished", C.green_bold),
+			e("[Done] Python finished", C.green_bold, false, "[Done] Python"),
 			sep(C.gray),
-			"else " .. e("[Error] Syntax error — fix the code above", C.red_bold),
+			"else " .. e("[Error] Syntax error — fix the code above", C.red_bold, false, "[Error] Syntax error"),
 			"fi",
 		})
 		run_script(cmds)
