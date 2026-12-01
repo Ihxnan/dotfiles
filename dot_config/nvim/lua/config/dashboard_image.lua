@@ -3,9 +3,33 @@ local M = {}
 local source, selected, floating, buffer, placement
 local render_version = 0
 local last_size
+local detecting, terminal_ready = false, false
+local function redraw()
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "alpha" then
+            vim.api.nvim_win_call(win, function() pcall(vim.cmd.AlphaRedraw) end)
+            break
+        end
+    end
+end
 local function image_api()
     local ok, image = pcall(require, "snacks.image")
-    if not ok or not image.supports_terminal() then return end
+    if not ok then return end
+    -- Terminal identification is asynchronous at startup. Do not cache a
+    -- negative capability result or enter a nested vim.wait during Alpha draw.
+    if not terminal_ready then
+        if not detecting then
+            detecting = true
+            image.terminal.detect(function()
+                vim.schedule(function()
+                    terminal_ready = true
+                    redraw()
+                end)
+            end)
+        end
+        return
+    end
+    if not image.supports_terminal() then return end
     -- Placeholder support lets the image stay inside its own panel.
     if not image.terminal.env().placeholders then return end
     return image
@@ -61,6 +85,30 @@ local function refresh(resend)
     placement:update()
 end
 
+local function center_image(current)
+    local size = image_api().util.fit(current.img.file, {
+        width = current.opts.width, height = current.opts.height,
+    }, { info = current.img.info })
+    current.opts.pos = {
+        1 + math.max(0, math.floor((current.opts.height - size.height) / 2)),
+        math.max(0, math.floor((current.opts.width - size.width) / 2)),
+    }
+    -- Reserve real rows so the vertical offset remains a valid placement and
+    -- does not depend on scrollable virtual lines at the end of the buffer.
+    current.opts.range = {
+        current.opts.pos[1], current.opts.pos[2],
+        current.opts.pos[1] + size.height - 1, current.opts.pos[2],
+    }
+end
+
+local function reserve_rows(height)
+    local count = vim.api.nvim_buf_line_count(buffer)
+    if count >= height then return end
+    local lines = {}
+    for _ = count + 1, height do lines[#lines + 1] = "" end
+    vim.api.nvim_buf_set_lines(buffer, count, count, false, lines)
+end
+
 -- Alpha and floating windows can generate multiple resize events in one turn.
 -- Apply only the final layout, after the editor has settled its window sizes.
 function M.schedule(win, rect)
@@ -78,8 +126,9 @@ function M.render(win, rect)
         return
     end
     if floating and vim.api.nvim_win_is_valid(floating) then
-        vim.api.nvim_win_set_config(floating, vim.tbl_extend("force", rect, { relative = "win", win = win }))
+        vim.api.nvim_win_set_config(floating, vim.tbl_extend("force", rect, { relative = "win", win = win, border = "none" }))
         if placement then
+            reserve_rows(rect.height)
             placement.opts.width, placement.opts.height = rect.width, rect.height
             local resized = not last_size or last_size[1] ~= rect.width or last_size[2] ~= rect.height
             last_size = { rect.width, rect.height }
@@ -91,14 +140,28 @@ function M.render(win, rect)
     end
     buffer = vim.api.nvim_create_buf(false, true)
     vim.bo[buffer].bufhidden = "wipe"
+    reserve_rows(rect.height)
     floating = vim.api.nvim_open_win(buffer, false, vim.tbl_extend("force", rect, {
         relative = "win", win = win, style = "minimal", focusable = false,
-        noautocmd = true, zindex = 30,
+        noautocmd = true, zindex = 30, border = "none",
     }))
     vim.wo[floating].winhighlight = "Normal:AlphaImage,NormalFloat:AlphaImage,EndOfBuffer:AlphaImage"
     vim.api.nvim_win_call(floating, function()
+        local first_render = true
         placement = image_api().placement.new(buffer, source, {
-            pos = { 1, 0 }, inline = true, width = rect.width, height = rect.height,
+            pos = { 1, 0 }, inline = true, conceal = true, width = rect.width, height = rect.height,
+            on_update_pre = center_image,
+            on_update = function(current)
+                if not first_render then return end
+                first_render = false
+                -- Conversion may finish during the startup screen redraw.
+                -- Repaint once after that first successful placement settles.
+                vim.defer_fn(function()
+                    if placement == current and floating and vim.api.nvim_win_is_valid(floating) then
+                        vim.api.nvim_win_call(floating, function() refresh(true) end)
+                    end
+                end, 100)
+            end,
         })
         last_size = { rect.width, rect.height }
         refresh(true)
@@ -115,6 +178,10 @@ function M.setup()
     })
     vim.api.nvim_create_autocmd("VimLeavePre", { group = group, callback = M.close })
     local pending = false
+    vim.api.nvim_create_autocmd("User", {
+        group = group, pattern = "AlphaReady",
+        callback = function() vim.schedule(redraw) end,
+    })
     vim.api.nvim_create_autocmd({ "VimResized", "WinResized", "BufWinEnter" }, {
         group = group,
         callback = function()
@@ -122,12 +189,7 @@ function M.setup()
             pending = true
             vim.schedule(function()
                 pending = false
-                for _, win in ipairs(vim.api.nvim_list_wins()) do
-                    if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "alpha" then
-                        vim.api.nvim_win_call(win, function() pcall(vim.cmd.AlphaRedraw) end)
-                        break
-                    end
-                end
+                redraw()
             end)
         end,
     })

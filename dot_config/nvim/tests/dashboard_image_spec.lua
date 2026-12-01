@@ -6,25 +6,42 @@ vim.fn.writefile({}, folder .. "/a.jpg")
 vim.fn.writefile({}, folder .. "/used/b.png")
 vim.g.dashboard_image_dir = folder
 local supported, created, closed, updated, sent = true, 0, 0, 0, 0
+local detection_done
 local cached_image = {
+    file = "test.png",
     sent = true,
     ready = function() return true end,
     send = function(self) sent = sent + 1; self.sent = true end,
 }
 package.loaded["snacks.image"] = {
+    util = { fit = function() return { width = 8, height = 6 } end },
     supports_terminal = function() return supported end,
-    terminal = { env = function() return { placeholders = true } end },
+    terminal = {
+        detect = function(callback) detection_done = callback end,
+        env = function() return { placeholders = true } end,
+    },
     placement = { new = function(buf, path, opts)
         assert(vim.api.nvim_buf_is_valid(buf))
         assert(path == folder .. "/a.jpg" or path == folder .. "/used/b.png")
         created = created + 1
         return { img = cached_image, opts = opts, close = function() closed = closed + 1 end,
             show = function() end,
-            update = function() updated = updated + 1 end }
+            update = function(self)
+                updated = updated + 1
+                if opts.on_update_pre then opts.on_update_pre(self) end
+                assert(opts.pos[1] == 1 + math.floor((opts.height - 6) / 2))
+                assert(opts.pos[2] == math.floor((opts.width - 8) / 2))
+                assert(vim.api.nvim_buf_line_count(buf) >= opts.range[3])
+                if opts.on_update then opts.on_update(self) end
+            end }
     end },
 }
 local function tests()
     local image = require("config.dashboard_image")
+    assert(not image.available(), "Wait for asynchronous terminal detection")
+    assert(detection_done)
+    detection_done()
+    vim.wait(20)
     assert(image.available())
     local win = vim.api.nvim_get_current_win()
     vim.bo.filetype = "alpha"
@@ -32,8 +49,9 @@ local function tests()
     image.render(win, { row = 2, col = 2, width = 20, height = 10 })
     assert(created == 1 and vim.api.nvim_get_current_win() == win)
     assert(sent == 1, "Cached image data must be resent on opening")
+    assert(vim.wait(300, function() return sent == 2 end), "Repaint after initial conversion/render")
     image.render(win, { row = 2, col = 2, width = 25, height = 12 })
-    assert(created == 1 and updated == 2 and sent == 2)
+    assert(created == 1 and updated == 3 and sent == 3)
     image.render(win, nil)
     assert(closed == 1 and #vim.api.nvim_list_wins() == 1)
     -- Coalesced narrow/wide layouts must leave the newest image visible.
@@ -41,7 +59,7 @@ local function tests()
     image.schedule(win, nil)
     image.schedule(win, { row = 2, col = 2, width = 25, height = 12 })
     assert(vim.wait(100, function() return created == 2 end))
-    assert(sent == 3, "Restoring a wide layout must resend cached image data")
+    assert(sent == 4, "Restoring a wide layout must resend cached image data")
     image.render(win, { row = 2, col = 2, width = 20, height = 10 })
     vim.api.nvim_set_current_buf(vim.api.nvim_create_buf(true, false))
     assert(closed == 2 and #vim.api.nvim_list_wins() == 1)
