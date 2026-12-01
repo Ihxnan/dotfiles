@@ -11,6 +11,15 @@ return {
         config = function()
             -- 配置 Neo-tree
             require("neo-tree").setup({
+                popup_border_style = "rounded",
+                default_component_configs = {
+                    indent = {
+                        indent_size = 2, padding = 1,
+                        with_markers = true, indent_marker = "│", last_indent_marker = "╰",
+                        expander_collapsed = "▸", expander_expanded = "▾",
+                    },
+                    modified = { symbol = "●" },
+                },
                 -- 窗口位置，可选: left, right, top, bottom
                 window = {
                     position = "left",

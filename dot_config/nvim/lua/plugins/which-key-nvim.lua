@@ -2,17 +2,14 @@ return {
     "folke/which-key.nvim",
     event = "VeryLazy",
     opts = {
-        -- 配置项留空则使用默认设置
-        -- 可在此处添加自定义配置
-        -- 例如：
-        -- window = {
-        --   border = "single", -- 边框样式
-        --   position = "bottom", -- 位置
-        -- },
-        -- triggers_blacklist = {
-        --   i = { "j", "k" },
-        --   v = { "j", "k" },
-        -- },
+        win = { border = "rounded", padding = { 1, 2 } },
+        spec = {
+            { "<leader>j", group = "Notebook", icon = "" },
+            { "<leader>r", group = "Python run / test" },
+            { "<leader>h", group = "Git changes", icon = "" },
+            { "<leader>w", group = "Windows" },
+            { "<leader>d", group = "Diagnostics" },
+        },
     },
     keys = {
         {

@@ -9,6 +9,7 @@ return {
         require("bufferline").setup({
             options = {
                 always_show_bufferline = false,
+                indicator = { style = "none" },
                 diagnostics = "nvim_lsp",
                 offsets = {
                     {

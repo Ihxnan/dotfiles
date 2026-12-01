@@ -8,12 +8,12 @@ return {
                 -- change = { text = "▎" }, -- 修改行符号
                 -- delete = { text = "" }, -- 删除行符号
 
-                add = { text = "" }, -- 经典新增行图标 (plus circle)
-                change = { text = "" }, -- 经典修改行图标 (pencil)
-                delete = { text = "" }, -- 经典删除行图标 (minus circle)
-                topdelete = { text = "" },
-                changedelete = { text = "" },
-                untracked = { text = "" }, -- 未跟踪文件图标
+                add = { text = "▎" },
+                change = { text = "▎" },
+                delete = { text = "▁" },
+                topdelete = { text = "▔" },
+                changedelete = { text = "▎" },
+                untracked = { text = "┆" },
             },
             -- 快捷键绑定（缓冲区局部）
             on_attach = function(bufnr)
