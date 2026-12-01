@@ -1,0 +1,16 @@
+# 单窗口铺满；优先两列并排；后续窗口并入目标列；跨工作区移入也参与布局。
+[default]
+num_stack = 1000
+column_bounds = [1, 1000]
+allow_outer_stack = false
+apply_to_moved_windows = true
+
+maximize_solos_on_open = true
+maximize_solos_on_close = true
+collapse_solos_on_open = true
+
+autostack_last_column_only = false
+autostack_into_row_gaps = false
+right_to_left = false
+action_maximize = "MaximizeColumn"
+disabled = false

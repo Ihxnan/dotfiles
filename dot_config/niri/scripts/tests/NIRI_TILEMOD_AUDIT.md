@@ -2,11 +2,39 @@
 
 日期：2026-12-01。环境：niri 26.04，本机单显示器 eDP-1，逻辑分辨率 2048×1280，缩放 1.25。
 
-本次检查使用现有启动参数：
+本次检查使用以下行为设置；部署时这些设置由 `~/.config/niri/tilemod_config.toml` 提供：
 
 ```text
 --num_stack 1000 --column_bounds 1 1000 --no_outer_stack --apply_to_moved_windows
 ```
+
+## 部署与自启动
+
+运行需要以下四个文件，均由 chezmoi 管理：
+
+- `~/.config/niri/scripts/niri_tilemod.py`：脚本，需要 Python 3.11+ 才能读取 TOML；当前在 niri 26.04 验证。
+- `~/.config/niri/tilemod_config.toml`：平铺参数。
+- `~/.config/systemd/user/niri-tilemod.service`：正式 systemd 用户服务，异常退出后自动重启，随图形会话停止。
+- `~/.config/niri/config.kdl`：登录启动项，重载服务定义、导入本次会话的 `NIRI_SOCKET` 和 `WAYLAND_DISPLAY`，再启动服务。
+
+服务由 niri 的登录启动项触发，因此是 static unit，无须另外 `systemctl enable`。仅保留这个启动入口，不再直接启动另一份 Python 脚本。服务路径使用 `%h`，不会固定某个用户名或本次会话的 socket 路径。需要用户 systemd 可用。
+
+其他机器应用 chezmoi 后，重新登录 niri 即会使用这套启动链路。首次在当前已运行的 niri 会话中应用时，可执行：
+
+```bash
+systemctl --user daemon-reload
+systemctl --user import-environment NIRI_SOCKET WAYLAND_DISPLAY
+systemctl --user restart niri-tilemod.service
+```
+
+日常重启及查看日志：
+
+```bash
+systemctl --user restart niri-tilemod.service
+journalctl --user -u niri-tilemod.service -n 30 --no-pager
+```
+
+修改 TOML 后，打开总览可重新加载配置；修改服务定义后需先执行 `daemon-reload`。普通 niri 配置热重载不会重新执行登录启动项。
 
 最终结果：49 项离线回归测试通过，37 个真实桌面场景通过。真实测试通过独立 app-id 的临时 kitty 窗口进行，检查窗口所属列、工作区、焦点和截图中的窗口背景颜色，以发现 IPC 列索引正确但窗口已滚出画面的情况。测试窗口均已关闭；已有用户窗口不作为移动或关闭对象。
 
