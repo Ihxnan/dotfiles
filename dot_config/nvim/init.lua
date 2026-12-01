@@ -7,6 +7,7 @@ vim.g.loaded_netrwPlugin = 1
 
 vim.g.dashboard_image_dir = vim.fn.expand("~/Pictures/collect")
 
+require("config.notebook").prepare()
 require("config.lazy")
 require("config.options")
 require("config.keymaps")

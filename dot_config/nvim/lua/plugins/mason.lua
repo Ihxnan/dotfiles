@@ -97,22 +97,7 @@ return {
                 if vim.bo[bufnr].filetype ~= "python" then return end
 
                 if client.name == "pyright" then
-                    -- 自动检测虚拟环境路径
-                    local venv_paths = {
-                        (client.root_dir or vim.fn.getcwd()) .. "/.venv",
-                        (client.root_dir or vim.fn.getcwd()) .. "/venv",
-                        (client.root_dir or vim.fn.getcwd()) .. "/.env",
-                    }
-                    local venv = vim.env.VIRTUAL_ENV or ""
-                    for _, path in ipairs(venv_paths) do
-                        if venv == "" and vim.fn.isdirectory(path) == 1 then
-                            venv = path
-                            break
-                        end
-                    end
-
-                    client:notify("workspace/didChangeConfiguration", {
-                        settings = {
+                    client.settings = vim.tbl_deep_extend("force", client.settings or client.config.settings or {}, {
                             python = {
                                 analysis = {
                                     typeCheckingMode = "basic",
@@ -125,10 +110,11 @@ return {
                                     reportUnusedImport = "warning",
                                     reportGeneralTypeIssues = "warning",
                                 },
-                                pythonPath = venv ~= "" and (venv .. "/bin/python") or "python3",
+                                pythonPath = require("config.notebook").python_for_buffer(bufnr, client.root_dir),
                             },
-                        },
                     })
+                    client.config.settings = client.settings
+                    client:notify("workspace/didChangeConfiguration", { settings = client.settings })
 
                 end
             end
@@ -169,6 +155,7 @@ return {
                 },
                 pyright = {
                     cmd = mason_cmd("pyright-langserver", "--stdio"),
+                    before_init = require("config.editor_ui").diagnostic_locale,
                     on_attach = on_attach,
                     capabilities = capabilities,
                 },

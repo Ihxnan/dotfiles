@@ -25,7 +25,14 @@ return {
 			-- ========== 按文件类型配置格式化器 ==========
 			formatters_by_ft = {
 				---------- Python（isort 排序 → black 格式化，依次执行） ----------
-				python = { "isort", "black" },
+				python = function(buf)
+					-- Whole-file import sorting can move imports across cell boundaries.
+					if vim.api.nvim_buf_get_name(buf):match("%.ipynb$") then return { "black" } end
+					for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+						if line:match("^# %%%%") then return { "black" } end
+					end
+					return { "isort", "black" }
+				end,
 
 				---------- Lua ----------
 				lua = { "stylua" },
@@ -68,6 +75,11 @@ return {
 				----- Python -----
 				black = {
 					prepend_args = { "--line-length", "100" },
+					args = function(_, ctx)
+						-- Jupytext buffers contain Python, although their name is .ipynb.
+						local filename = ctx.filename:match("%.ipynb$") and (ctx.filename .. ".py") or ctx.filename
+						return { "--stdin-filename", filename, "--quiet", "-" }
+					end,
 				},
 				isort = {
 					prepend_args = {
