@@ -75,3 +75,5 @@ opt.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
 opt.foldlevel = 50                          -- 折叠级别：50（几乎不折叠，仅深层代码折叠）
 opt.foldlevelstart = 50                     -- 打开文件时默认不折叠：避免代码被隐藏
 opt.foldcolumn = '1'                        -- 显示折叠列：宽度1字符（显示±符号，方便操作）
+
+require("config.editor_ui").setup()

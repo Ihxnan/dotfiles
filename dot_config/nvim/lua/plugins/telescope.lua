@@ -12,17 +12,22 @@ return {
         },
         -- 配置函数，在插件加载后执行
         config = function()
-            require("telescope").setup({})
-
-            -- 搜索界面透明背景
-            vim.api.nvim_set_hl(0, "TelescopeNormal",       { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopeBorder",       { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopePromptNormal", { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopePromptBorder", { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopeResultsNormal", { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopeResultsBorder", { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopePreviewNormal", { bg = "none" })
-            vim.api.nvim_set_hl(0, "TelescopePreviewBorder", { bg = "none" })
+            require("telescope").setup({
+                defaults = {
+                    prompt_prefix = "   ", selection_caret = "▎ ",
+                    sorting_strategy = "ascending",
+                    layout_strategy = "horizontal",
+                    layout_config = {
+                        width = 0.88, height = 0.82,
+                        horizontal = { prompt_position = "top", preview_width = 0.52, preview_cutoff = 110 },
+                    },
+                    borderchars = { "─", "│", "─", "│", "╭", "╮", "╯", "╰" },
+                    -- "smart" compares each path with every previously seen
+                    -- path and retains that history across pickers. Truncate
+                    -- only the displayed path, keeping matching unchanged.
+                    path_display = { "truncate" },
+                },
+            })
         end,
     },
 }

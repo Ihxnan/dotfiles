@@ -52,8 +52,51 @@ return {
             nerd_font_variant = "mono",
         },
 
-        -- (Default) Only show the documentation popup when manually triggered
-        completion = { documentation = { auto_show = false } },
+        completion = {
+            menu = {
+                min_width = 28,
+                max_height = 9,
+                border = "rounded",
+                scrollbar = false,
+                winhighlight = "Normal:BlinkCmpMenu,FloatBorder:BlinkCmpMenuBorder,CursorLine:BlinkCmpMenuSelection,Search:None",
+                draw = {
+                    padding = { 1, 1 },
+                    gap = 1,
+                    columns = { { "kind_icon" }, { "label", "label_description", gap = 1 }, { "kind" } },
+                    components = {
+                        label = { width = { fill = true, max = 38 } },
+                        label_description = { width = { max = 18 } },
+                        kind = { width = { max = 12 } },
+                    },
+                },
+            },
+            documentation = {
+                auto_show = true,
+                auto_show_delay_ms = 450,
+                update_delay_ms = 100,
+                window = {
+                    max_width = 68,
+                    max_height = 16,
+                    desired_min_width = 42,
+                    desired_min_height = 5,
+                    border = "rounded",
+                    scrollbar = true,
+                    winhighlight = "Normal:BlinkCmpDoc,FloatBorder:BlinkCmpDocBorder,EndOfBuffer:BlinkCmpDoc",
+                },
+            },
+        },
+        signature = {
+            enabled = true,
+            trigger = { show_on_keyword = false, show_on_trigger_character = true },
+            window = {
+                max_width = 72,
+                max_height = 8,
+                border = "rounded",
+                scrollbar = false,
+                treesitter_highlighting = true,
+                winhighlight = "Normal:BlinkCmpSignature,FloatBorder:BlinkCmpSignatureBorder",
+            },
+        },
 
         -- Default list of enabled providers defined so that you can extend it
         -- elsewhere in your config, without redefining it, due to `opts_extend`
