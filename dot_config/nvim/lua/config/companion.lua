@@ -23,6 +23,10 @@ M.PORT = tonumber(vim.g.companion_port) or 27121
 -- vim.uv 句柄（防止重复启动）
 M._server = nil
 
+local function state_changed()
+	vim.api.nvim_exec_autocmds("User", { pattern = "CompanionStateChanged", modeline = false })
+end
+
 -- 空响应：告诉扩展收到了（任意 2xx 即可），随后关闭连接
 local OK_RESPONSE = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 
@@ -153,6 +157,7 @@ function M.start(quiet)
 			)
 		end
 		server:close()
+		state_changed()
 		return
 	end
 
@@ -168,18 +173,23 @@ function M.start(quiet)
 		M._last_error = tostring(listen_error)
 		server:close()
 		vim.notify("Competitive Companion: " .. M._last_error, vim.log.levels.WARN)
+		state_changed()
 		return
 	end
 
 	M._server = server
 	M._last_error = nil
-	vim.notify(string.format("Competitive Companion listening on http://127.0.0.1:%d/", M.PORT), vim.log.levels.INFO)
+	state_changed()
+	if not quiet then
+		vim.notify(string.format("Competitive Companion listening on http://127.0.0.1:%d/", M.PORT), vim.log.levels.INFO)
+	end
 end
 
 function M.stop()
 	if M._server then
 		M._server:close()
 		M._server = nil
+		state_changed()
 	end
 end
 

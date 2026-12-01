@@ -6,6 +6,33 @@ return {
             local theme = require("alpha.themes.dashboard")
             local quote = require("config.dashboard_quote")
             local portrait = require("config.dashboard_image")
+            local function geometry(win_width)
+                local width = math.max(1, math.min(136, math.floor(win_width * 0.84)))
+                local wide = width >= 112
+                if not wide then width = math.min(width, 66) end
+                local side = wide and math.floor((width - 56) / 2) or 0
+                return width, wide, side, wide and 3 or 0
+            end
+            local focus_ns = vim.api.nvim_create_namespace("AlphaFocus")
+            local function focus()
+                if vim.bo.filetype ~= "alpha" then return end
+                local buf = vim.api.nvim_get_current_buf()
+                vim.api.nvim_buf_clear_namespace(buf, focus_ns, 0, -1)
+                local row = vim.api.nvim_win_get_cursor(0)[1]
+                local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
+                if not line:find("⟦", 1, true) then return end
+                local win_width = vim.api.nvim_win_get_width(0)
+                local width, _, side, gap = geometry(win_width)
+                local offset = side + gap
+                local middle = width - 2 * offset
+                local first = math.floor((win_width - width) / 2) + offset + 1
+                local start = math.max(0, vim.fn.virtcol2col(0, row, first) - 1)
+                local finish = vim.fn.virtcol2col(0, row, first + middle)
+                vim.api.nvim_buf_set_extmark(buf, focus_ns, row - 1, start, {
+                    end_col = finish > 0 and finish - 1 or #line,
+                    hl_group = "AlphaSelected", priority = 5000,
+                })
+            end
             local config_dir = vim.fn.stdpath("config")
             local function fit(text, width)
                 local out = ""
@@ -65,14 +92,37 @@ return {
             local function layout()
                 local win_width = vim.api.nvim_win_get_width(0)
                 local height = vim.api.nvim_win_get_height(0)
-                local width = math.max(1, math.min(190, math.floor(win_width * 0.9)))
-                local wide = width >= 112
+                local width, wide, side, gap = geometry(win_width)
                 local full_logo = width >= 58 and height >= 32
-                local side = wide and math.floor((width - 56) / 2) or 0
-                local gap = wide and 3 or 0
                 local middle = wide and (width - 2 * side - 2 * gap) or width
                 local rows = {}
-                local function add(value, hl) rows[#rows + 1] = text(fit(value, width), hl) end
+                local function side_spans(value, hl)
+                    if not wide then return hl end
+                    local spans = type(hl) == "table" and hl or { { hl, 0, -1 } }
+                    local function accent(needle, group)
+                        local first, last = value:find(needle, 1, true)
+                        if first then spans[#spans + 1] = { group, first - 1, last } end
+                    end
+                    for _, title in ipairs({ "SIGNAL", "RUN CONTROL", "NAVIGATION", "RANDOM PORTRAIT", "CELESTIAL MAP" }) do
+                        accent(title, "AlphaPanelTitle")
+                    end
+                    for _, key in ipairs({ "rc", "rd", "rp", "rn", "rl", "cp", "cd", "rk" }) do
+                        accent("  " .. key .. "  ", "AlphaControlKey")
+                    end
+                    if value:find("RX   ", 1, true) then
+                        local healthy = value:find("LISTENING", 1, true)
+                        local warning = value:find("ERROR", 1, true) or value:find("PORT IN USE", 1, true)
+                        accent(healthy and "LISTENING" or (warning and (value:find("ERROR", 1, true) and "ERROR" or "PORT IN USE") or "STOPPED"),
+                            healthy and "AlphaOnline" or (warning and "AlphaWarning" or "AlphaMuted"))
+                    end
+                    return spans
+                end
+                local function add(value, hl)
+                    if hl == "AlphaSide" or (type(hl) == "table" and hl[1] and hl[1][1] == "AlphaSide") then
+                        hl = side_spans(value, hl)
+                    end
+                    rows[#rows + 1] = text(fit(value, width), hl)
+                end
                 local function rule(title, hl)
                     local decoration = "── " .. title .. " "
                     add(decoration .. string.rep("─", math.max(0, width - vim.fn.strdisplaywidth(decoration))), hl)
@@ -84,16 +134,26 @@ return {
                 add(table.concat(sky), "AlphaStars")
                 add("╔" .. string.rep("═", math.max(0, width - 2)) .. "╗", "AlphaFrame")
                 local function cockpit(content, i)
+                    local hl
                     if wide then
                         local port = ({ "✧  PERSONAL ORBIT", "", "NEOVIM", "", "CODE / RUN / REFINE", "✦  IHXNAN" })[i] or ""
                         local starboard = ({ "FLIGHT DECK  ◇", "", os.date("%Y / %m / %d"), "", "It's raining after all!!!", "LOCAL WORKSTATION  ✧" })[i] or ""
                         local inner = width - 2
                         local edge = math.floor((inner - 50) / 2)
-                        content = center(port, edge) .. center(content, inner - edge * 2) .. center(starboard, edge)
+                        local before = center(port, edge)
+                        local central = center(content, inner - edge * 2)
+                        content = before .. central .. center(starboard, edge)
+                        local start = #"║" + #before
+                        hl = {
+                            { "AlphaFrame", 0, -1 },
+                            { "AlphaHeaderMeta", #"║", start },
+                            { "AlphaLogo" .. i, start, start + #central },
+                            { "AlphaHeaderMeta", start + #central, #"║" + #content },
+                        }
                     else
                         content = center(content, math.max(0, width - 2))
                     end
-                    add("║" .. content .. "║", "AlphaLogo" .. i)
+                    add("║" .. content .. "║", hl or ("AlphaLogo" .. i))
                 end
                 if full_logo then
                     for i, row in ipairs(logo) do cockpit(row, i) end
@@ -105,15 +165,29 @@ return {
                 if vim.fn.strdisplaywidth(tagline) > width then
                     tagline = fit(tagline, math.max(0, width - 1)):gsub(" +$", "") .. "…"
                 end
+                -- Keep the side panels anchored; quote spacing is handled
+                -- inside the middle column rather than padding the whole row.
+                add("", "AlphaTagline")
                 add(center(tagline, width), "AlphaTagline")
-                rows[#rows + 1] = { type = "padding", val = 1 }
 
+                local companion = package.loaded["config.companion"]
+                local receiver = "STOPPED"
+                if companion then
+                    if companion._server then receiver = "LISTENING"
+                    elseif companion._last_error then
+                        receiver = companion._last_error:find("EADDRINUSE", 1, true) and "PORT IN USE" or "ERROR"
+                    end
+                end
+                local cwd = vim.fn.fnamemodify(vim.fn.getcwd(), ":~")
+                if vim.fn.strdisplaywidth(cwd) > math.max(0, side - 8) then cwd = vim.fn.pathshorten(cwd) end
                 local left = {
                     "╭─ CELESTIAL MAP", "│", "│      .       ✧", "│   .     _.---._",
                     "│       .'  .    '.", "│  --- /    ◇     \\ ---", "│      \\         /",
                     "│       '.___ _.'", "│   ✦       '       ·", "│", "│   EXPLORE → BUILD",
-                    "╰────────────────────", "", "╭─ SIGNAL", "│  ▰▰▰▰▰▰▰▰  LOCAL",
-                    "│  Your next solution", "│  starts right here.", "╰────────────────────",
+                    "╰────────────────────", "", "╭─ SIGNAL", "│  DIR  " .. cwd,
+                    "│  RX   " .. receiver,
+                    "│  PORT " .. (companion and companion.PORT or (tonumber(vim.g.companion_port) or 27121)),
+                    "╰────────────────────",
                 }
                 local show_image = wide and portrait.available()
                 if show_image then
@@ -131,18 +205,25 @@ return {
                 -- centering a short dashboard between two large empty areas.
                 local extra = math.max(0, height - (#rows + 18 + 3) - 4)
                 local gaps, slots = {}, { 1, 2, 4, 5, 7, 8, 9, 10 }
-                for i, entry in ipairs(slots) do
-                    gaps[entry] = math.floor(extra / #slots) + (i <= extra % #slots and 1 or 0)
+                local middle_extra = math.max(0, extra - 3)
+                local item_gap = math.floor(middle_extra / #slots)
+                local remainder = middle_extra % #slots
+                local group_extra = math.min(1, math.floor(remainder / 2))
+                for _, entry in ipairs(slots) do
+                    gaps[entry] = item_gap
                 end
                 local sidebar_slots = { [2] = 1, [3] = 2, [7] = 4, [8] = 5, [12] = 7, [13] = 8, [14] = 9, [15] = 10 }
                 local function stretch(panel)
                     local result = {}
                     for i, line in ipairs(panel) do
                         result[#result + 1] = line
-                        local count = gaps[sidebar_slots[i]] or 0
+                        local count = sidebar_slots[i] and math.floor(extra / #slots) or 0
                         -- Insert space inside a box; between boxes keep it empty.
                         local fill = vim.startswith(line, "│") and "│" or ""
                         for _ = 1, count do result[#result + 1] = fill end
+                        if i == 5 or i == 10 then
+                            for _ = 1, math.floor((extra % #slots) / 2) do result[#result + 1] = fill end
+                        end
                     end
                     return result
                 end
@@ -170,25 +251,31 @@ return {
                     return left_prefix() .. fit(content, middle) .. string.rep(" ", gap)
                         .. panel_row(right[line_index]), side + gap
                 end
+                for _ = 1, 3 do
+                    local blank = surround("")
+                    add(blank, "AlphaSide")
+                end
                 for i, entry in ipairs(entries) do
                     local title = ({ [1] = "◇  LAUNCH PAD", [4] = "⚡ COMPETITIVE CORE", [7] = "⌘  ENGINE ROOM" })[i]
                     if title then
                         if i > 1 then
-                            local blank = surround("")
-                            add(blank, "AlphaSide")
+                            for _ = 1, 1 + group_extra do
+                                local blank = surround("")
+                                add(blank, "AlphaSide")
+                            end
                         end
                         local heading = title .. " " .. string.rep("─", math.max(0, middle - vim.fn.strdisplaywidth(title) - 1))
                         local value = surround(heading)
                         local start = #left_prefix()
                         add(value, {
                             { "AlphaSide", 0, -1 },
-                            { "AlphaSection", start, start + #fit(heading, middle) },
+                            { ({ [1] = "AlphaSection", [4] = "AlphaCpp", [7] = "AlphaMarkdown" })[i], start, start + #fit(heading, middle) },
                         })
                     end
                     local key, icon, name, action, color = unpack(entry)
                     if middle < 42 then name = name:match("^(.-) / ") or name end
                     local shortcut = "⟦ " .. key .. " ⟧"
-                    local label = " " .. icon .. "  " .. name
+                    local label = " ▸ " .. icon .. "  " .. name
                     label = fit(label, math.max(0, middle - vim.fn.strdisplaywidth(shortcut) - 1)) .. " " .. shortcut
                     local value, offset = surround(label)
                     local item = theme.button(key, value, type(action) == "string" and action or nil)
@@ -197,11 +284,11 @@ return {
                     item.opts.width = width
                     item.opts.cursor = offset + 1
                     local start = #left_prefix()
-                    item.opts.hl = {
+                    item.opts.hl = side_spans(value, {
                         { "AlphaSide", 0, -1 },
                         { color or "AlphaButtons", start, start + #fit(label, middle) },
                         { "AlphaShortcut", start + #label - #shortcut, start + #label },
-                    }
+                    })
                     if type(action) == "function" then
                         item.on_press = action
                         item.opts.keymap = { "n", key, action, { noremap = true, silent = true, nowait = true } }
@@ -218,7 +305,7 @@ return {
                         add(value, "AlphaSide")
                     end
                 end
-                rows[#rows + 1] = { type = "padding", val = 1 }
+                rows[#rows + 1] = { type = "padding", val = 1 + remainder % 2 }
                 rule("✧  SYSTEM READY", "AlphaFrame")
                 local stats = require("lazy").stats()
                 local footer = string.format("%d plugins  /  %.1f ms", stats.count, stats.startuptime)
@@ -241,27 +328,48 @@ return {
                     }
                 end
                 portrait.schedule(win, rect)
+                vim.schedule(function()
+                    if vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_call(win, focus) end
+                end)
                 return rows
             end
-            return { opts = { layout = { { type = "group", val = layout } }, opts = { margin = 0 } } }
+            return { focus = focus, opts = { layout = { { type = "group", val = layout } }, opts = { margin = 0 } } }
         end,
         config = function(_, dashboard)
             local function highlights()
                 local palette = { "#cbb7ff", "#bba9fb", "#a99ef6", "#929ff1", "#81b4ee", "#86d8ed" }
                 for i, color in ipairs(palette) do vim.api.nvim_set_hl(0, "AlphaLogo" .. i, { fg = color, bold = true }) end
                 local groups = {
-                    AlphaFrame = { fg = "#627faa" }, AlphaStars = { fg = "#c8ad73" },
-                    AlphaSide = { fg = "#8192ae" }, AlphaTagline = { fg = "#c8ad86", italic = true },
+                    AlphaFrame = { fg = "#526784" }, AlphaStars = { fg = "#d9bb83" },
+                    AlphaSide = { fg = "#8292ad" }, AlphaTagline = { fg = "#d5bf9e", italic = true },
                     AlphaButtons = { fg = "#c8d3eb" }, AlphaShortcut = { fg = "#8ee1df", bold = true },
                     AlphaSection = { fg = "#b4a3e8", bold = true }, AlphaCpp = { fg = "#8dbcf5" },
                     AlphaPython = { fg = "#dfc08d" }, AlphaMarkdown = { fg = "#9bceb3" },
                     AlphaFooter = { fg = "#9caecb" },
                     AlphaImage = { bg = "NONE" },
+                    AlphaHeaderMeta = { fg = "#8c9bb7" },
+                    AlphaPanelTitle = { fg = "#b3c8e7", bold = true },
+                    AlphaControlKey = { fg = "#80c9d3", bold = true },
+                    AlphaOnline = { fg = "#9bceb3", bold = true },
+                    AlphaWarning = { fg = "#e4ad79", bold = true },
+                    AlphaMuted = { fg = "#7e8ba5" },
+                    AlphaSelected = { bg = "#293a52", bold = true },
                 }
                 for name, opts in pairs(groups) do vim.api.nvim_set_hl(0, name, opts) end
             end
             highlights()
             local group = vim.api.nvim_create_augroup("ConfigAlpha", { clear = true })
+            vim.api.nvim_create_autocmd({ "CursorMoved", "BufEnter" }, {
+                group = group,
+                callback = function()
+                    local win = vim.api.nvim_get_current_win()
+                    if vim.bo.filetype == "alpha" then
+                        vim.schedule(function()
+                            if vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_call(win, dashboard.focus) end
+                        end)
+                    end
+                end,
+            })
             vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = highlights })
             require("alpha").setup(dashboard.opts)
             require("config.dashboard_image").setup()
@@ -274,6 +382,17 @@ return {
                 end
                 return windows
             end
+            local function redraw_status()
+                vim.schedule(function()
+                    for _, win in ipairs(dashboard_windows()) do
+                        vim.api.nvim_win_call(win, function() pcall(vim.cmd.AlphaRedraw) end)
+                    end
+                end)
+            end
+            vim.api.nvim_create_autocmd("DirChanged", { group = group, callback = redraw_status })
+            vim.api.nvim_create_autocmd("User", {
+                group = group, pattern = "CompanionStateChanged", callback = redraw_status,
+            })
             require("config.dashboard_quote").start(function()
                 for _, win in ipairs(dashboard_windows()) do
                     vim.api.nvim_win_call(win, function() pcall(vim.cmd.AlphaRedraw) end)
