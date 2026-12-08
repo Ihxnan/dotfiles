@@ -2,3 +2,11 @@ Host github.com
     HostName ssh.github.com
     Port 443
     User git
+
+Host myserver ihxnan.top
+    HostName ihxnan.top
+    Port 40214
+    User root
+    PasswordAuthentication yes
+    KbdInteractiveAuthentication yes
+    PreferredAuthentications publickey,password,keyboard-interactive
