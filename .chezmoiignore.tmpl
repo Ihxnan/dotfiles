@@ -11,3 +11,17 @@
 .config/fish/conf.d/secret.fish
 .local/bin/server
 {{ end }}
+
+# DotDock: local ownership and backups
+back
+back/**
+.gitignore
+{{ if ne (env "DOTDOCK_INSPECT") "1" }}
+{{ $preferences := joinPath .chezmoi.sourceDir "back" "dotdock" "preferences.json" }}
+{{ if stat $preferences }}
+{{ range (include $preferences | fromJson).keep }}
+{{ . }}
+{{ end }}
+{{ end }}
+{{ end }}
+# End DotDock
