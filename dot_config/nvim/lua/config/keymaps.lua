@@ -69,8 +69,6 @@ end
 
 -- ======================== 3. 通用模式快捷键 ========================
 
-keymap.set("n", "<leader>a", "<cmd>Alpha<CR>", { silent = true, desc = "打开 Alpha 首页" })
-
 -- 3.1 插入模式
 keymap.set("i", "jk", "<ESC>") -- 快速退出插入模式（替代ESC键，减少抬手）
 keymap.set("i", "<C-s>", "<ESC>:w<CR>") -- 插入模式下Ctrl+s快速保存
@@ -204,12 +202,6 @@ keymap.set(
 	"<leader>s",
 	":w<CR><C-w>s:terminal fish -l<CR>i",
 	{ desc = "Leader+t：保存并新建水平终端窗口（fish 登录模式）" }
-)
-keymap.set(
-	"n",
-	"<leader>i",
-	":w<CR><C-w>v:terminal fish -l<CR>ireasonix<CR>",
-	{ desc = "Leader+i：保存并打开reasonix工具" }
 )
 keymap.set(
 	"n",

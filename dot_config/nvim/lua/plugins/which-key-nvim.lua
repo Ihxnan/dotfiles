@@ -4,6 +4,7 @@ return {
     opts = {
         win = { border = "rounded", padding = { 1, 2 } },
         spec = {
+            { "<leader>a", group = "AI / Codex" },
             { "<leader>j", group = "Notebook", icon = "" },
             { "<leader>r", group = "Python run / test" },
             { "<leader>h", group = "Git changes", icon = "" },

@@ -11,16 +11,9 @@ return {
 				end,
 				desc = "格式化当前文件",
 			},
-			{
-				"<leader>f",
-				function()
-					require("conform").format({ async = true, lsp_format = "fallback" })
-				end,
-				desc = "格式化当前文件",
-			},
 		},
 		opts = {
-			-- 保存时自动格式化已禁用，仅保留手动格式化（<Tab> / <leader>f）
+			-- 保存时自动格式化已禁用，仅保留手动格式化（<Tab>）
 
 			-- ========== 按文件类型配置格式化器 ==========
 			formatters_by_ft = {
