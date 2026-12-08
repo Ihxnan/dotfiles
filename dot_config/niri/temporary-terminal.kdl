@@ -1,0 +1,9 @@
+// Win+T: independent temporary terminal matching QuickTerminal's captured geometry.
+// Size 103x105; offset from bottom-right: x=7.2, y=3.2 logical pixels.
+window-rule {
+    match app-id="^temporary-terminal$"
+    open-floating true
+    default-column-width { fixed 103; }
+    default-window-height { fixed 105; }
+    default-floating-position x=7.2 y=3.2 relative-to="bottom-right"
+}
