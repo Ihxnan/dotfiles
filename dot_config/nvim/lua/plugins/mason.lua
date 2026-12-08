@@ -27,6 +27,8 @@ return {
                 "stylua",
 
                 -- Shell
+                "bash-language-server",
+                "shellcheck",
                 "shfmt",
 
                 -- JS/TS/Web（prettierd 是 prettier 的守护进程版，启动更快）
@@ -121,6 +123,16 @@ return {
 
             -- 服务器配置（新版格式）
             local servers = {
+                bashls = {
+                    cmd = mason_cmd("bash-language-server", "start"),
+                    on_attach = on_attach,
+                    capabilities = capabilities,
+                    settings = {
+                        bashIde = {
+                            shellcheckPath = mason_cmd("shellcheck")[1],
+                        },
+                    },
+                },
                 lua_ls = {
                     cmd = mason_cmd("lua-language-server"),
                     on_attach = on_attach,
