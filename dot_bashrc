@@ -2,6 +2,12 @@
 # ~/.bashrc
 #
 
+# Shared Python modules (also available in virtual environments).
+case ":${PYTHONPATH-}:" in
+    *":$HOME/.local/lib/python:"*) ;;
+    *) export PYTHONPATH="$HOME/.local/lib/python${PYTHONPATH:+:$PYTHONPATH}" ;;
+esac
+
 # If not running interactively, don't do anything
 [[ $- != *i* ]] && return
 
