@@ -133,7 +133,8 @@ chezmoi 命名规则：
   - 导入并本地签名对应的 GPG key
   - 执行 `pacman -Syu --noconfirm`，再按清单用 `--needed --noconfirm` 安装软件包
   - 启用 `sshd.service`、`libvirtd.socket` 和用户的 `pipewire-pulse.socket`，并把当前用户加入 `libvirt` 组；服务失败会输出警告，加入新组通常需要重新登录
-  - 当前 `aur: []`，AUR 分支不执行；以后启用 AUR 清单且没有 `paru` 时，会通过 `paru-bin` 构建安装它
+  - JetBrains Maple Mono 字体从 AUR 安装（shorin 仓库已下架）；终端 AI 助手使用拆包后的 `miyu-tui`
+  - AUR 清单非空且没有 `paru` 时，会通过 `paru-bin` 构建安装它
 - `run_onchange_after_symlink-hpp.sh.tmpl`
   - 对 source 的 `Github/Template/` 下 `.hpp` 与 `*symlink.py` 计算内容校验和
   - 变化时执行部署后的 `sudo python3 ~/Github/Template/symlink.py -c -v`

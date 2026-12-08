@@ -123,14 +123,12 @@ packages:
 
       # 其他工具
       - fcitx5-shorin-patched-git             # 提供 fcitx5 本体
-      - miyu                                  # 终端 AI 助手
+      - miyu-tui                              # 终端 AI 助手（原 miyu 已拆包）
       - shorin-pac-git                        # 下载器
 
-      # 终端字体
+    # shorin 已下架此字体，AUR 仍提供对应包
+    aur:
       - ttf-jetbrains-maple-mono-nf-xx-xx
-
-    # 目前没有必须走 AUR 的；以后有就加在这里
-    aur: []
 
     user_services:
       - pipewire-pulse.socket

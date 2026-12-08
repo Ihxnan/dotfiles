@@ -81,8 +81,8 @@ sudo pacman -S --needed --noconfirm "${pacman_pkgs[@]}"
 
 {{ if .packages.arch.aur }}
 echo "==> AUR"
+sudo pacman -S --needed --noconfirm base-devel
 if ! command -v paru >/dev/null 2>&1; then
-  sudo pacman -S --needed --noconfirm base-devel
   tmp="$(mktemp -d)"
   git clone --depth=1 https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
   ( cd "$tmp/paru-bin" && makepkg -si --noconfirm )
