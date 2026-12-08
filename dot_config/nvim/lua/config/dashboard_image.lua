@@ -182,9 +182,13 @@ function M.setup()
         group = group, pattern = "AlphaReady",
         callback = function() vim.schedule(redraw) end,
     })
-    vim.api.nvim_create_autocmd({ "VimResized", "WinResized", "BufWinEnter" }, {
+    vim.api.nvim_create_autocmd({ "VimResized", "WinResized", "BufWinEnter", "BufEnter", "WinEnter" }, {
         group = group,
-        callback = function()
+        callback = function(ev)
+            -- Telescope temporarily takes focus without replacing Alpha's
+            -- buffer. Returning fires BufEnter/WinEnter, not BufWinEnter.
+            if (ev.event == "BufEnter" or ev.event == "WinEnter")
+                and vim.bo[ev.buf].filetype ~= "alpha" then return end
             if pending then return end
             pending = true
             vim.schedule(function()

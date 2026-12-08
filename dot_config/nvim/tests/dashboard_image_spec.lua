@@ -60,9 +60,22 @@ local function tests()
     image.schedule(win, { row = 2, col = 2, width = 25, height = 12 })
     assert(vim.wait(100, function() return created == 2 end))
     assert(sent == 4, "Restoring a wide layout must resend cached image data")
+    -- A picker leaves Alpha displayed; returning does not fire BufWinEnter.
+    local redraws = 0
+    vim.api.nvim_create_user_command("AlphaRedraw", function()
+        redraws = redraws + 1
+        image.schedule(win, { row = 2, col = 2, width = 25, height = 12 })
+    end, {})
+    local popup = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
+        relative = "editor", row = 1, col = 1, width = 20, height = 5, style = "minimal",
+    })
+    assert(closed == 2, "Opening a picker should hide the image")
+    vim.api.nvim_win_close(popup, true)
+    assert(vim.wait(300, function() return created == 3 end), "Image must return after closing a picker")
+    assert(redraws > 0 and sent >= 5, "Returning to Alpha must redraw and resend cached pixels")
     image.render(win, { row = 2, col = 2, width = 20, height = 10 })
     vim.api.nvim_set_current_buf(vim.api.nvim_create_buf(true, false))
-    assert(closed == 2 and #vim.api.nvim_list_wins() == 1)
+    assert(closed == 3 and #vim.api.nvim_list_wins() == 1)
     supported = false
     assert(not image.available())
     print("PASS: cached images, float resizing, focus, narrow layout and exit cleanup")
