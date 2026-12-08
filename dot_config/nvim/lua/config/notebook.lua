@@ -24,9 +24,7 @@ function M.set_python(buf, python)
     end
 end
 
-function M.python_for_buffer(buf, root)
-    local selected = vim.b[buf].notebook_python
-    if selected then return selected end
+function M.project_python(buf, root)
     -- A Notebook may live below a larger workspace. Search from its own
     -- directory, rather than assuming the LSP workspace root owns the venv.
     local filename = vim.api.nvim_buf_get_name(buf)
@@ -34,14 +32,91 @@ function M.python_for_buffer(buf, root)
     for dir in vim.fs.parents(start .. "/_") do
         for _, name in ipairs({ ".venv", "venv", ".env" }) do
             local python = dir .. "/" .. name .. "/bin/python"
-            if vim.fn.executable(python) == 1 then return python end
+            if vim.fn.executable(python) == 1 then return python, dir end
         end
     end
     if vim.env.VIRTUAL_ENV then
         local python = vim.env.VIRTUAL_ENV .. "/bin/python"
-        if vim.fn.executable(python) == 1 then return python end
+        if vim.fn.executable(python) == 1 then return python, vim.env.VIRTUAL_ENV end
     end
+end
+
+function M.python_for_buffer(buf, root)
+    local selected = vim.b[buf].notebook_python
+    if selected then return selected end
+    local python = M.project_python(buf, root)
+    if python then return python end
     return M.default_python or vim.fn.exepath("python3")
+end
+
+-- Discover on every invocation, so new/moved project environments need no
+-- manual kernelspec registration or Neovim restart.
+function M.init_kernel()
+    local buf = vim.api.nvim_get_current_buf()
+    local python, project = M.project_python(buf)
+    local function current()
+        return vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_get_current_buf() == buf
+    end
+    local function launch(name, shared)
+        if not current() then return end
+        vim.api.nvim_cmd({ cmd = "MoltenInit", args = shared and { "shared", name } or { name } }, {})
+    end
+    vim.system({ M.environment .. "/bin/python", "-c",
+        "import json; from jupyter_client.kernelspec import KernelSpecManager; "
+            .. "print(json.dumps(KernelSpecManager().get_all_specs()))",
+    }, { text = true }, vim.schedule_wrap(function(result)
+        if not current() then return end
+        local ok, specs = pcall(vim.json.decode, result.stdout or "")
+        if result.code ~= 0 or not ok or type(specs) ~= "table" then
+            vim.notify("读取 Jupyter 内核失败：" .. (result.stderr or ""), vim.log.levels.ERROR)
+            return
+        end
+        local choices = {}
+        if python then
+            choices[#choices + 1] = { project = true, label = "当前项目: " .. project .. "  [" .. python .. "]" }
+        end
+        for _, name in ipairs(vim.fn.sort(vim.tbl_keys(specs))) do
+            local spec = specs[name].spec
+            local executable = spec.argv and spec.argv[1]
+            -- Ignore our auto registrations and stale absolute interpreter paths.
+            if not name:match("^nvim%-project%-") and executable
+                and (not executable:match("^/") or vim.fn.executable(executable) == 1) then
+                choices[#choices + 1] = { name = name, label = (spec.display_name or name) .. " (" .. name .. ")" }
+            end
+        end
+        for _, name in ipairs(vim.fn.MoltenRunningKernels()) do
+            choices[#choices + 1] = { name = name, shared = true, label = "共享运行中的内核: " .. name }
+        end
+        if #choices == 0 then
+            vim.notify("未找到内核。请在项目中运行 uv add --dev ipykernel，创建 .venv 后重试", vim.log.levels.WARN)
+            return
+        end
+        vim.ui.select(choices, { prompt = "选择 Notebook 内核", format_item = function(item) return item.label end }, function(choice)
+            if not choice or not current() then return end
+            if not choice.project then launch(choice.name, choice.shared); return end
+            local name = "nvim-project-" .. vim.fn.sha256(python):sub(1, 16)
+            -- Only register after selection. Use the exact venv interpreter,
+            -- never resolve another Python through uv or the provider's PATH.
+            vim.system({ python, "-c", "import ipykernel" }, { text = true }, vim.schedule_wrap(function(check)
+                if not current() then return end
+                if check.code ~= 0 then
+                    vim.notify("项目内核不可用：" .. python .. "\n请在 " .. project
+                        .. " 中运行 uv add --dev ipykernel 后重试。\n" .. (check.stderr or ""), vim.log.levels.WARN)
+                    return
+                end
+                vim.system({ python, "-m", "ipykernel", "install", "--prefix", M.environment,
+                    "--name", name, "--display-name", "Python (" .. vim.fs.basename(project) .. ")",
+                }, { text = true }, vim.schedule_wrap(function(registered)
+                    if not current() then return end
+                    if registered.code ~= 0 then
+                        vim.notify("注册项目内核失败：" .. (registered.stderr or ""), vim.log.levels.ERROR)
+                        return
+                    end
+                    launch(name)
+                end))
+            end))
+        end)
+    end))
 end
 
 function M.sync_kernel(buf, kernel)
@@ -216,7 +291,7 @@ function M.setup()
             local function map(mode, key, action, desc)
                 vim.keymap.set(mode, "<leader>j" .. key, action, { buffer = ev.buf, silent = true, desc = "Notebook: " .. desc })
             end
-            map("n", "i", "<cmd>MoltenInit<cr>", "选择并启动内核")
+            map("n", "i", M.init_kernel, "检测项目环境并选择内核")
             map("n", "r", M.run_cell, "执行当前 # %% 单元格")
             map("n", "a", function() M.run_cells(true) end, "从开头执行到当前单元格")
             map("n", "A", function() M.run_cells(false) end, "执行所有单元格")

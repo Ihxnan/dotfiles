@@ -17,6 +17,10 @@ vim.g.mapleader = " "
 notebook.setup()
 notebook.setup_jupytext({ style = "percent" })
 local dir = assert(vim.uv.fs_mkdtemp("/tmp/notebook-integration-XXXXXX"))
+-- Reuse installed dependencies through a temporary project-local venv path.
+assert(vim.uv.fs_symlink(notebook.environment, dir .. "/.venv"))
+local project_kernel = "nvim-project-" .. vim.fn.sha256(dir .. "/.venv/bin/python"):sub(1, 16)
+local select = vim.ui.select
 local function tests()
     assert(vim.fn.has("python3") == 1, "Python provider is unavailable")
     assert(vim.fn.exists(":MoltenInit") == 2, "Rebuild Molten and restart Neovim")
@@ -37,9 +41,16 @@ local function tests()
     assert(vim.fn.readfile(dir .. "/demo.py")[1]:find("real source", 1, true))
     local ready = false
     vim.api.nvim_create_autocmd("User", { pattern = "MoltenKernelReady", callback = function() ready = true end })
-    vim.cmd("MoltenInit python3")
-    assert(#vim.fn.MoltenRunningKernels() > 0, "Kernel initialization failed")
+    vim.ui.select = function(choices, _, callback)
+        assert(choices[1].project, "Project venv must be the first kernel option")
+        callback(choices[1])
+    end
+    notebook.init_kernel()
     assert(vim.wait(15000, function() return ready end, 50), "Kernel did not become ready")
+    vim.ui.select = select
+    assert(vim.wait(5000, function()
+        return vim.b.notebook_python == dir .. "/.venv/bin/python"
+    end, 50), "Project kernel interpreter did not reach Pyright")
     vim.api.nvim_win_set_cursor(0, { 2, 0 })
     notebook.run_cell()
     local function output_contains(expected)
@@ -72,10 +83,12 @@ local function tests()
     vim.cmd("MoltenImportOutput")
     assert(output_contains("43"), "Saved output could not be imported")
     vim.cmd("MoltenDeinit")
-    print("PASS: real kernel, persistent variables, ipynb round trip, output export/import and sibling protection")
+    print("PASS: project venv discovery/registration, interpreter sync, real kernel, ipynb round trip and sibling protection")
 end
 local ok, err = xpcall(tests, debug.traceback)
+vim.ui.select = select
 pcall(vim.cmd, "MoltenDeinit")
+vim.fn.delete(notebook.environment .. "/share/jupyter/kernels/" .. project_kernel, "rf")
 vim.cmd("silent! %bwipeout!")
 vim.fn.delete(dir, "rf")
 if not ok then io.stderr:write(err .. "\n"); vim.cmd("cquit 1") end
