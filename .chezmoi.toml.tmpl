@@ -1,5 +1,5 @@
 encryption = "age"
-sourceDir = "{{ .chezmoi.homeDir }}/Github/chezmoi"
+sourceDir = {{ .chezmoi.sourceDir | toJson }}
 
 [age]
 identity = "{{ .chezmoi.homeDir }}/.config/chezmoi/key.txt"

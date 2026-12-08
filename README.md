@@ -14,7 +14,7 @@
 
 - Arch Linux 或 CachyOS，使用普通用户运行 chezmoi，系统改动由脚本调用 `sudo`。
 - 基础工具：`git`、`chezmoi`、`sudo`；需要解密时还要准备匹配仓库 recipient 的 age 私钥。Arch 系可先执行 `sudo pacman -S --needed git chezmoi age`。
-- 默认 source 目录为 `~/Github/chezmoi`，由 [.chezmoi.toml.tmpl](.chezmoi.toml.tmpl) 指定。改用其他位置时，应同时调整该模板和本机 chezmoi 配置；实际位置以 `chezmoi source-path` 为准。
+- 默认 source 目录为 `~/.local/share/chezmoi`（遵循 `XDG_DATA_HOME`），也可用 `--source` 指定其他位置。[.chezmoi.toml.tmpl](.chezmoi.toml.tmpl) 保留初始化时实际使用的目录；实际位置以 `chezmoi source-path` 为准。
 - 首次安装需要联网，安装脚本会添加 archlinuxcn 和 shorin-arch 软件源。
 - 自动平铺在 **niri 26.04** 验证，TOML 配置需要 **Python 3.11+**，服务托管需要用户 systemd。图形会话生命周期按 `niri --session` / 显示管理器的 niri 会话设计。
 
@@ -26,11 +26,16 @@
 
 ## 用法
 
-先初始化 source，检查后再 apply。显式指定目录，避免首次 clone 的位置与模板中的 `sourceDir` 不一致：
+首次安装可直接使用默认目录克隆并应用：
 
 ```bash
-mkdir -p "$HOME/Github"
-chezmoi --source "$HOME/Github/chezmoi" init https://github.com/Ihxnan/dotfiles.git
+chezmoi init --apply ihxnan
+```
+
+这会执行安装钩子。若想先检查配置，可以只初始化，再预览和应用：
+
+```bash
+chezmoi init ihxnan
 chezmoi source-path
 ```
 
@@ -46,7 +51,7 @@ chezmoi apply --dry-run --verbose
 chezmoi apply
 ```
 
-没有匹配私钥时，需要显式排除全部加密文件：
+没有匹配私钥时，也可以显式排除全部加密文件：
 
 ```bash
 chezmoi diff --exclude=encrypted
@@ -54,7 +59,7 @@ chezmoi apply --exclude=encrypted --dry-run --verbose
 chezmoi apply --exclude=encrypted
 ```
 
-当前 ignore 模板只在 key 文件不存在时跳过 SSH 私钥和 fish secret，**不会自动跳过加密的 `~/.local/bin/server`**。因此不能仅依赖这两条规则完成无密钥安装；已有 key 文件但密钥不匹配时也应排除加密文件，详见[密钥与加密](#密钥与加密)。
+当前 ignore 模板在 key 文件不存在时会跳过 SSH 私钥、fish secret 和加密的 `~/.local/bin/server`。已有 key 文件但密钥不匹配时仍应显式排除加密文件，详见[密钥与加密](#密钥与加密)。
 
 如果希望先应用文件、暂不执行安装钩子：
 
@@ -115,11 +120,11 @@ chezmoi 命名规则：
 
 - `.chezmoi.toml.tmpl`
   - `encryption = "age"`，身份文件为 `~/.config/chezmoi/key.txt`
-  - `sourceDir` 固定为 `~/Github/chezmoi`
+  - `sourceDir` 保留初始化时的实际 source 目录，兼容默认目录与 `--source`
   - merge 冲突时使用 `nvim -d`
 - `.chezmoiignore.tmpl`
   - 忽略 `lazy-lock.json`、`.git`、`AGENTS.md`、`README.md` 和 `*.log`
-  - 未找到 age 私钥文件时，跳过 `~/.ssh/id_ed25519` 和 `~/.config/fish/conf.d/secret.fish`；其他加密目标仍需解密或显式排除
+  - 未找到 age 私钥文件时，跳过 `~/.ssh/id_ed25519`、`~/.config/fish/conf.d/secret.fish` 和 `~/.local/bin/server`；其他加密目标仍需解密或显式排除
 - `.chezmoidata/packages.yaml`
   - 按 `pacman` / `archlinuxcn` / `shorin` / `aur` 分组
   - 同时声明 `system_services`、`user_services`、`user_groups`
@@ -268,7 +273,7 @@ uv run --offline --no-project --no-cache python -B \
   - `private_dot_ssh/encrypted_private_id_ed25519.age` → `~/.ssh/id_ed25519`
   - `dot_config/fish/conf.d/encrypted_private_secret.fish.age` → `~/.config/fish/conf.d/secret.fish`
   - `dot_local/bin/encrypted_executable_server.age` → `~/.local/bin/server`
-- 没有 `~/.config/chezmoi/key.txt` 时，ignore 规则只跳过前两份并警告，第三份仍会尝试解密。因此无密钥安装应给 `diff`、预演和 apply 添加 `--exclude=encrypted`，或在自己的分支补充目标路径忽略规则。
+- 没有 `~/.config/chezmoi/key.txt` 时，ignore 规则会跳过上述三份文件并警告。也可以给 `diff`、预演和 apply 添加 `--exclude=encrypted`，显式排除全部加密文件。
 - 私钥文件存在但无效时，不会触发“文件不存在”的降级规则；排除加密文件仍可使用。补齐正确私钥后重新预览和 apply 即可部署此前排除的文件。
 
 ## 维护
