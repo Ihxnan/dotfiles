@@ -220,12 +220,17 @@ keymap.set("n", "J", "5j", { desc = "J：快速向下移动5行" })
 keymap.set("n", "K", "5k", { desc = "K：快速向上移动5行" })
 
 local submit = function()
+	local server = vim.fn.expand("~/.local/bin/server")
+	if vim.fn.executable(server) ~= 1 then
+		vim.notify("提交工具不存在或不可执行：" .. server .. "；请先配置 age 密钥并应用 server", vim.log.levels.WARN)
+		return
+	end
 	vim.cmd("w")
 	local name = vim.fn.expand("%:p")
 	print("Submitting: " .. name)
 
 	vim.system({
-		"/home/ihxnan/.local/bin/server",
+		server,
 		"push",
 		name,
 	}, { text = true }, function(res)

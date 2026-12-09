@@ -39,3 +39,12 @@
 - 发现 dsearch 的索引和扫描路径写死 /home/ihxnan，导致其他用户下退出；已改为 chezmoi homeDir 模板。以 tester 用户重新应用后，索引建立成功，搜索 contest 返回 Template/Template/contest.hpp。
 - niri 配置再次验证通过，用户服务没有失败项。本轮没有测试原生 GPU 渲染。
 - 测试截图保存在宿主 /tmp/chezmoi-xvfb-verify.png；虚拟机中的 niri-xvfb-test.log、dsearch-xvfb.log 保留供复查。
+
+## 多 agent 审查后的补充修复验证
+
+- 安装器在格式化前拒绝已有用户或同名组；安装器 13 组隔离检查通过。fresh 模式改用 --zap-all，在虚拟机内对 64 MiB 临时文件创建 MBR 分区，再清除并创建 GPT 分区；sgdisk -v 报告无问题，未操作虚拟磁盘设备。
+- 在测试虚拟机实际安装 ripgrep、Node.js、npm、python-pip 和 sshfs，命令版本与 Python venv/pip 检查通过。这些依赖加入 chezmoi 包清单，ISO 基础安装保持最小范围。
+- 新用户目录设置在 tester 用户下执行通过；xdg-user-dirs-update 后 Pictures 和 Music 仍分别指向 /home/tester/Pictures 与 /home/tester/Music，未退回主目录。两个隔离用例覆盖首次运行、重复执行和不执行配置中的 shell 命令。
+- GTK 书签、Neovim server 提交路径及 yun 改用当前用户目录；yun 使用 mock 检查空格路径、参数和失败传播，未连接或挂载远程云盘。
+- niri 补齐跨列补位同时启用 RTL 的回归，71 项离线检查通过；这三项新增检查未作为真实桌面场景计数。
+- 这轮是针对修复的验证，未重新格式化并完整安装操作系统。

@@ -22,6 +22,10 @@ packages:
       - clang
       - gdb
       - neovim
+      - nodejs                    # Mason npm-based language servers
+      - npm
+      - python-pip                # Mason Python virtual environments
+      - ripgrep                   # Telescope live_grep
       - vim
 
       # ---------- 终端：.config/alacritty .config/kitty ----------
@@ -72,6 +76,7 @@ packages:
 
       # ---------- SSH：.ssh ----------
       - openssh
+      - sshfs                     # yun --mount
 
       # ---------- .local/bin / .config/scripts 里实际调用的命令 ----------
       - curl

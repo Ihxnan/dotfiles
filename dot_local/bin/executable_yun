@@ -1,117 +1,68 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
 SERVER_IP=ihxnan.xyz
-SCRIPT_NAME=$(basename $0)
+SCRIPT_NAME=$(basename -- "$0")
+MOUNT_PATH="$HOME/YUN"
 
 usage() {
-    echo "Usage: $SCRIPT_NAME [options] [arguments]"
-    echo "Options:"
-    echo "  No arguments          Connect to server via SSH"
-    echo "  -m, --mount           Mount Server to ~/YUN"
-    echo "  -U, --Umount          Umount Server from ~/YUN"
-    echo "  -u, --upload <local> <remote>"
-    echo "                        Upload local file/directory to server"
-    echo "  -d, --download <remote> <local>"
-    echo "                        Download file/directory from server to local"
-    echo "  -h, --help            Show this help message"
-    echo
-    echo "Examples:"
-    echo "  $SCRIPT_NAME                               # SSH connect to server"
-    echo "  $SCRIPT_NAME -m                            # Mount Server"
-    echo "  $SCRIPT_NAME -U                            # Umount Server"
-    echo "  $SCRIPT_NAME -u ./local.txt /home/ihxnan/  # Upload file"
-    echo "  $SCRIPT_NAME -d /home/ihxnan/file.txt ./   # Download file"
+    cat <<EOF
+Usage: $SCRIPT_NAME [options] [arguments]
+  No arguments                    Connect to server via SSH
+  -m, --mount                     Mount server at ~/YUN
+  -U, --unmount                   Unmount ~/YUN
+  -u, --upload <local> <remote>    Upload a file or directory
+  -d, --download <remote> <local>  Download a file or directory
+  -h, --help                      Show this help
+EOF
 }
 
-if [ $# -eq 0 ]; then
-    echo "Connecting to $SERVER_IP..."
-    ssh $SERVER_IP
-    exit $?
+die() {
+    echo "Error: $*" >&2
+    exit 1
+}
+
+require_command() {
+    command -v "$1" >/dev/null 2>&1 || die "Required command is missing: $1"
+}
+
+if (( $# == 0 )); then
+    require_command ssh
+    exec ssh "$SERVER_IP"
 fi
 
 case $1 in
 -h | --help)
+    (( $# == 1 )) || die "Help takes no arguments"
     usage
-    exit 0
     ;;
--u | --uploadO)
-    if [ $# -ne 3 ]; then
-        echo "Error: Upload requires 2 arguments: local path and remote path"
-        echo
-        usage
-        exit 1
-    fi
-    LOCAL_PATH=$2
-    REMOTE_PATH=$3
-    if [ ! -e $LOCAL_PATH ]; then
-        echo "Error: Local file/directory $LOCAL_PATH does not exit"
-        exit 1
-    fi
-    echo "Uploading $LOCAL_PATH to $SERVER_IP:$REMOTE_PATH..."
-    scp -r $LOCAL_PATH $SERVER_IP:$REMOTE_PATH
-    if [ $? -eq 0 ]; then
-        echo "Upload completed successfully"
-    else
-        echo "Upload failed"
-        exit 1
-    fi
+-u | --upload)
+    (( $# == 3 )) || die "Upload requires local and remote paths"
+    [[ -e $2 ]] || die "Local file/directory does not exist: $2"
+    require_command scp
+    scp -r -- "$2" "$SERVER_IP:$3"
+    echo "Upload completed successfully"
     ;;
 -d | --download)
-    if [ $# -ne 3 ]; then
-        echo "Error: Upload requires 2 arguments: remote path and local path"
-        echo
-        usage
-        exit 1
-    fi
-    REMOTE_PATH=$2
-    LOCAL_PATH=$3
-    echo "Downloading $SERVER_IP:$REMOTE_PATH to $LOCAL_PATH..."
-    scp -r $SERVER_IP:$REMOTE_PATH $LOCAL_PATH
-    if [ $? -eq 0 ]; then
-        echo "Download completed successfully"
-    else
-        echo "Download failed"
-        exit 1
-    fi
+    (( $# == 3 )) || die "Download requires remote and local paths"
+    require_command scp
+    scp -r -- "$SERVER_IP:$2" "$3"
+    echo "Download completed successfully"
     ;;
 -m | --mount)
-    if [ $# -ne 1 ]; then
-        echo "Error: Too arguments"
-        echo
-        usage
-        exit1
-    fi
-    LOCAL_PATH="/home/ihxnan/YUN"
-    echo "Mounting $SERVER_IP to $LOCAL_PATH..."
-    sshfs $SERVER_IP: $LOCAL_PATH
-    if [ $? -eq 0 ]; then
-        echo "Mount completed successfully"
-    else
-        echo "Mount failed"
-        exit 1
-    fi
+    (( $# == 1 )) || die "Mount takes no arguments"
+    require_command sshfs
+    mkdir -p -- "$MOUNT_PATH"
+    sshfs "$SERVER_IP:" "$MOUNT_PATH"
+    echo "Mounted at $MOUNT_PATH"
     ;;
--U | --Umount)
-    if [ $# -ne 1 ]; then
-        echo "Error: Too arguments"
-        echo
-        usage
-        exit1
-    fi
-    LOCAL_PATH="YUN"
-    echo "Umounting $SERVER_IP from $LOCAL_PATH..."
-    umount $LOCAL_PATH
-    if [ $? -eq 0 ]; then
-        echo "Umount completed successfully"
-    else
-        echo "Umount failed"
-        exit 1
-    fi
+-U | --unmount | --Umount)
+    (( $# == 1 )) || die "Unmount takes no arguments"
+    require_command umount
+    umount -- "$MOUNT_PATH"
+    echo "Unmounted $MOUNT_PATH"
     ;;
 *)
-    echo "Error: Invalid option $1"
-    echo
-    usage
-    exit 1
+    die "Invalid option: $1 (use --help)"
     ;;
 esac

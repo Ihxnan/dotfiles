@@ -162,6 +162,9 @@ chezmoi 命名规则：
   - 已启用的 ZRAM 不会重启，新参数下次启动生效；容器中只写入配置并启用服务，重启后生效
 - `dot_config/paru/paru.conf` 与各 shell / `environment.d` 配置
   - chezmoi 管理 paru 的 `BottomUp` 和 `EDITOR=nvim`；桌面环境变量重新登录后生效
+- `run_onchange_after_setup-user-directories.sh.tmpl`
+  - 创建配置中的 XDG 用户目录，避免新用户首次登录时 Pictures、Documents 等目录被重置为主目录；GTK 书签使用实际用户路径
+  - 编辑器依赖由包清单提供 ripgrep、Node.js、npm 和 python-pip；云盘挂载脚本使用当前用户的 `~/YUN`，依赖 sshfs
 - `run_onchange_after_symlink-hpp.sh.tmpl`
   - 对 source 的 `Github/Template/` 下 `.hpp`、`.py` 的文件名与内容计算校验和
   - 先以普通用户配置 Python，再通过 sudo 刷新 C++ 链接；只清理指向本模板目录的头文件链接
@@ -263,7 +266,7 @@ journalctl --user -u niri-tilemod.service -n 30 --no-pager
 
 #### 验证范围
 
-[检查报告](dot_config/niri/scripts/tests/NIRI_TILEMOD_AUDIT.md) 记录了截至 2026-12-09 在 niri 26.04 单显示器环境中通过的 **68 项离线回归与 60 个真实桌面场景**。多显示器、热插拔和实体鼠标拖拽的全部路径未实测；待确认视角修复有 1 秒有效期，客户端长时间不响应时不保证自动回正。
+[检查报告](dot_config/niri/scripts/tests/NIRI_TILEMOD_AUDIT.md) 记录了截至 2026-12-09 在 niri 26.04 单显示器环境中通过的 **71 项离线回归与 60 个真实桌面场景**。多显示器、热插拔和实体鼠标拖拽的全部路径未实测；待确认视角修复有 1 秒有效期，客户端长时间不响应时不保证自动回正。
 
 应用相关文件后，针对部署后的脚本运行离线回归。`uv` 是此命令使用的开发工具，不是守护进程运行依赖，当前包清单也未列出它；离线模式要求本机已有可用 Python：
 

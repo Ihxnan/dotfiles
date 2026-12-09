@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+{{- if eq .chezmoi.os "linux" }}
+# directories-checksum: {{ include "dot_config/private_user-dirs.dirs" | sha256sum }}
+python3 - <<'PYTHON'
+import os
+import re
+import shlex
+from pathlib import Path
+
+home = Path.home()
+config = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "user-dirs.dirs"
+if not config.is_file():
+    raise SystemExit("Missing deployed XDG user directory configuration")
+directories = []
+for line in config.read_text().splitlines():
+    if not line.strip() or line.lstrip().startswith("#"):
+        continue
+    match = re.fullmatch(r"\s*XDG_[A-Z_]+_DIR=(.*)", line)
+    if not match:
+        raise SystemExit(f"Unsupported XDG directory entry: {line}")
+    values = shlex.split(match[1], comments=True)
+    if len(values) != 1:
+        raise SystemExit(f"Invalid XDG directory path: {line}")
+    value = values[0]
+    if value == "$HOME":
+        directory = home
+    elif value.startswith("$HOME/"):
+        directory = home / value[6:]
+    elif value.startswith("/"):
+        directory = Path(value)
+    else:
+        raise SystemExit(f"Expected a home-relative or absolute XDG path: {line}")
+    directories.append(directory)
+for directory in directories:
+    directory.mkdir(parents=True, exist_ok=True)
+print("==> XDG user directories are ready")
+PYTHON
+{{- end }}
