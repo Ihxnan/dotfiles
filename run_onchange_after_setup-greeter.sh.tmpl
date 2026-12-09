@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+{{- if eq .chezmoi.os "linux" }}
+if [[ ! -f /etc/arch-release ]]; then
+  exit 0
+fi
+command -v dms-greeter >/dev/null
+command -v niri-session >/dev/null
+sudo bash -s <<'GREETER_SETUP'
+set -euo pipefail
+# Optional isolated root is used only by regression tests.
+root_dir=${1:-/}
+root_dir=${root_dir%/}
+systemd-sysusers --root="${root_dir:-/}" /usr/lib/sysusers.d/dms-greeter.conf
+systemd-tmpfiles --root="${root_dir:-/}" --create /usr/lib/tmpfiles.d/dms-greeter.conf
+config="$root_dir/etc/greetd/config.toml"
+mkdir -p -- "$(dirname -- "$config")"
+staging=$(mktemp)
+trap 'rm -f -- "$staging"' EXIT
+cat > "$staging" <<'CONFIG'
+# Managed by chezmoi: Dux Greeter on niri.
+[terminal]
+vt = 1
+
+[default_session]
+user = "greeter"
+command = "/usr/bin/dms-greeter --command niri"
+CONFIG
+if ! cmp -s -- "$staging" "$config"; then
+  if [[ -e $config && ! -e $config.pre-chezmoi ]]; then
+    cp -p -- "$config" "$config.pre-chezmoi"
+  fi
+  install -m 644 -- "$staging" "$config"
+fi
+# Switch the boot login manager without stopping the current login session.
+manager="$root_dir/etc/systemd/system/display-manager.service"
+if [[ -L $manager ]]; then
+  previous=$(basename -- "$(readlink -- "$manager")")
+  if [[ $previous != greetd.service ]]; then
+    systemctl --root="${root_dir:-/}" disable "$previous"
+  fi
+fi
+systemctl --root="${root_dir:-/}" enable --force greetd.service
+systemctl --root="${root_dir:-/}" set-default graphical.target
+GREETER_SETUP
+echo "==> Dux Greeter configured; reboot to use the graphical login screen."
+{{- end }}

@@ -40,7 +40,7 @@ chezmoi init ihxnan --apply
 
 chezmoi 负责桌面/开发软件、第三方仓库与签名密钥、AUR 字体及构建依赖、服务、个人配置和 ZRAM。它不会重新分区或重装引导器。`archinstall.sh` 与根目录测试被部署忽略，不会复制到用户主目录。
 
-应用完成后重新登录，在本地 TTY 执行 `niri-session` 启动桌面。首次启动前缺少的 DMS 动态配置允许暂时跳过；安装后的兼容检查会验证 niri 配置，并按当前 niri 支持情况启用模糊和 supertab。虚拟机需要提供 niri 支持的图形加速；仅有软件 EGL 的虚拟显卡可能无法从 TTY 显示桌面。实际验证记录见 [KVM 验证记录](tests/KVM-validation.md)。
+应用完成后重启，通过 Dux Greeter 图形登录界面选择 niri 会话。chezmoi 从 AUR 安装 `dux-greeter-bin`，写入 greetd 配置并启用开机登录；切换登录管理器只在下次启动生效，不中断当前桌面。原 greetd 配置首次覆盖前备份为 `/etc/greetd/config.toml.pre-chezmoi`。也可在本地 TTY 执行 `niri-session` 启动桌面。登录界面主题同步可在桌面中执行 `dms-greeter sync`（[上游文档](https://duxlabs.dev/docs/dms-greeter/installation)）。首次启动前缺少的 DMS 动态配置允许暂时跳过；安装后的兼容检查会验证 niri 配置，并按当前 niri 支持情况启用模糊和 supertab。虚拟机需要提供 niri 支持的图形加速；仅有软件 EGL 的虚拟显卡可能无法从 TTY 显示桌面。实际验证记录见 [KVM 验证记录](tests/KVM-validation.md)。
 
 ### 应用个人配置
 
@@ -268,7 +268,7 @@ journalctl --user -u niri-tilemod.service -n 30 --no-pager
 
 [检查报告](dot_config/niri/scripts/tests/NIRI_TILEMOD_AUDIT.md) 记录了截至 2026-12-09 在 niri 26.04 单显示器环境中通过的 **71 项离线回归与 60 个真实桌面场景**。多显示器、热插拔和实体鼠标拖拽的全部路径未实测；待确认视角修复有 1 秒有效期，客户端长时间不响应时不保证自动回正。
 
-应用相关文件后，针对部署后的脚本运行离线回归。`uv` 是此命令使用的开发工具，不是守护进程运行依赖，当前包清单也未列出它；离线模式要求本机已有可用 Python：
+应用相关文件后，针对部署后的脚本运行离线回归。`uv` 是此命令使用的开发工具，已列入包清单，但不是守护进程运行依赖；离线模式要求本机已有可用 Python：
 
 ```bash
 uv run --offline --no-project --no-cache python -B -m unittest discover \

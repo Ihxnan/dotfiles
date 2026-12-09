@@ -1,4 +1,4 @@
-# 依据当前 chezmoi 已纳管的配置推导
+# 配置依赖及重装后需要恢复的桌面、开发工具
 # 分组的唯一含义是「从哪个仓库装」：
 #   pacman      = 官方 / CachyOS 仓库
 #   archlinuxcn = [archlinuxcn] 仓库
@@ -20,12 +20,14 @@ packages:
 
       # ---------- 编辑器 / 工具链：.vimrc .config/nvim .clang-format .config/clangd .gdbinit ----------
       - clang
+      - cmake
       - gdb
       - neovim
       - nodejs                    # Mason npm-based language servers
       - npm
       - python-pip                # Mason Python virtual environments
       - ripgrep                   # Telescope live_grep
+      - uv
       - vim
 
       # ---------- 终端：.config/alacritty .config/kitty ----------
@@ -36,6 +38,7 @@ packages:
       - fuzzel
       - matugen
       - niri
+      - greetd                    # Dux graphical login
       - satty
       - xorg-xhost                # niri 启动时 xhost +si:localuser:root
       - xsettingsd
@@ -57,6 +60,18 @@ packages:
       - gnome-keyring
       - xdg-user-dirs
 
+      # ---------- 文件管理与媒体（包括快捷键调用的应用） ----------
+      - imv
+      - mpv
+      - nautilus
+      - thunar
+
+      # ---------- 网络与蓝牙设置 ----------
+      - bluetui
+      - bluez
+      - bluez-utils
+      - nm-connection-editor
+
       # ---------- 输入法：.config/fcitx5（fcitx5 本体见 shorin 组） ----------
       - fcitx5-chinese-addons
       - fcitx5-configtool
@@ -73,9 +88,13 @@ packages:
 
       # ---------- 虚拟化：.config/libvirt ----------
       - libvirt
+      - qemu-full
+      - virt-manager
+      - virt-viewer
 
       # ---------- SSH：.ssh ----------
       - openssh
+      - rsync
       - sshfs                     # yun --mount
 
       # ---------- .local/bin / .config/scripts 里实际调用的命令 ----------
@@ -101,7 +120,9 @@ packages:
 
       # ---------- 音频：cava / pipewire ----------
       - pipewire
+      - pipewire-alsa
       - pipewire-pulse
+      - pavucontrol
       - sound-theme-freedesktop   # screenshot shutter sound
       - wireplumber
 
@@ -134,9 +155,11 @@ packages:
       - fcitx5-shorin-patched-git             # 提供 fcitx5 本体
       - miyu-tui                              # 终端 AI 助手（原 miyu 已拆包）
       - shorin-pac-git                        # 下载器
+      - visual-studio-code-bin                # Neovim F6 调用 code
 
     # shorin 已下架此字体，AUR 仍提供对应包
     aur:
+      - dux-greeter-bin
       - ttf-jetbrains-maple-mono-nf-xx-xx
 
     user_services:
@@ -144,6 +167,7 @@ packages:
 
     # 需要 root 的系统服务
     system_services:
+      - bluetooth.service
       - libvirtd.socket
       - sshd.service
 
