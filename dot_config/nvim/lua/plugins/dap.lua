@@ -113,6 +113,9 @@ return {
 			local dap = require("dap")
 			local dapui = require("dapui")
 
+			-- 仅使用 Neovim 中声明的配置，不自动合并项目的 VS Code launch.json。
+			dap.providers.configs["dap.launch.json"] = nil
+
 			-- 断点/执行位置图标：比默认的单个 "B" 更醒目（图标 + 高亮 + 行号着色）
 			vim.api.nvim_set_hl(0, "DapBreakpoint", { fg = "#ff4b6e", bold = true })
 			vim.api.nvim_set_hl(0, "DapBreakpointCondition", { fg = "#ffb03b", bold = true })
