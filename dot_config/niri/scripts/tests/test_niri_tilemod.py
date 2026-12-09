@@ -438,6 +438,28 @@ class AvailableColumnTests(unittest.TestCase):
             self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), source)
             self.assertEqual(moves(ipc.sent), [])
 
+    def test_rtl_keeps_second_window_and_full_column_overflow_on_left(self):
+        for groups, source in (([1], 2), ([2, 2], 2), ([2, 2], 3)):
+            with self.subTest(groups=groups, source=source):
+                ipc, new_id = self.apply(groups, source, right_to_left=True)
+                self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), source - 1)
+                self.assertEqual(tilemod.get_focused_id(ipc.windows), new_id)
+                self.assertEqual(moves(ipc.sent), [])
+
+    def test_rtl_partial_column_merge_moves_only_remaining_column_left(self):
+        ipc, new_id = self.apply([2, 1], 3, incoming=2, right_to_left=True)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), 3)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[new_id + 1]), 2)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[3]), 3)
+        self.assertEqual(tilemod.get_focused_id(ipc.windows), new_id)
+        self.assertEqual(sorted(tilemod.get_rows_per_column(ipc.windows).values()), [1, 2, 2])
+
+    def test_rtl_complete_merge_does_not_move_existing_column(self):
+        ipc, new_id = self.apply([1, 1], 3, right_to_left=True)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[1]), 1)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[2]), 2)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), 2)
+
     def test_preferred_column_wins_then_nearest_gap_with_left_tie_break(self):
         for groups, source, expected_peer in (([1, 1, 1], 3, 2),
                                               ([1, 2, 1], 3, 1),

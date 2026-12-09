@@ -569,6 +569,11 @@ def plan_window_open(
                 remaining_state = get_missing_size_state(tiled[remaining_id], monitor)
                 if remaining_state in (WindowSizeState.MAX_COLUMN, WindowSizeState.MAX_TO_EDGES):
                     half_width(remaining_id, remaining_state)
+            if remaining and config["right_to_left"]:
+                # Merged tiles are gone, but the remaining source column still
+                # follows its preferred neighbor. Preserve RTL insertion order.
+                focus(remaining[0])
+                act("MoveColumnLeft")
 
         # Leave space for the second column, even when the first is stacked.
         allow_stack = len(rows) >= 2
