@@ -13,7 +13,8 @@ import uuid
 from pathlib import Path
 
 
-COLORS = {"A": "#153040", "B": "#403015", "C": "#254025", "D": "#402540", "E": "#204050"}
+COLORS = {"A": "#153040", "B": "#403015", "C": "#254025", "D": "#402540",
+          "E": "#204050", "F": "#504020", "G": "#405060", "H": "#305040"}
 
 
 def query(name):
@@ -69,7 +70,7 @@ class Audit:
 
     def setup(self, count=2, side="B"):
         self.target = self.empty()
-        for label in "ABCDE"[:count]:
+        for label in list(COLORS)[:count]:
             self.spawn(label)
         if side in self.ids:
             self.focus(side)
@@ -182,7 +183,10 @@ def cases(audit):
             action("focus-workspace", audit.index(audit.target))
             time.sleep(0.25)
         incoming = "CD" if group else "C"
-        groups = (["A" + incoming, "B"] if side == "A" else ["A", "B" + incoming]) if destination_count == 2 else ["A", incoming]
+        if destination_count == 2 and group:
+            groups = ["AC", "BD"] if side == "A" else ["AD", "BC"]
+        else:
+            groups = (["A" + incoming, "B"] if side == "A" else ["A", "B" + incoming]) if destination_count == 2 else ["A", incoming]
         audit.assert_layout(groups)
 
     def close_variant(label, stacked=False):
@@ -225,6 +229,63 @@ def cases(audit):
         time.sleep(0.35)
         audit.assert_layout(["A", "B"], focus="B")
 
+    def fullscreen_stack(side, label, single=False):
+        audit.setup(side=side)
+        audit.spawn("C")
+        audit.focus("C")
+        audit.spawn("D")
+        # The automatic policy produces 2x2; create the three-row manual stack
+        # explicitly so fullscreen coverage still includes overfilled columns.
+        direction = "consume-or-expel-window-left" if side == "A" else "consume-or-expel-window-right"
+        for _ in range(2):
+            action(direction, "--id", audit.ids["D"])
+        time.sleep(0.2)
+        stack = "ACD" if side == "A" else "BCD"
+        groups = [stack, "B"] if side == "A" else ["A", stack]
+        if single:
+            audit.close("B" if side == "A" else "A")
+            groups = [stack]
+        audit.focus(label)
+        # Repeat to catch restoration state left over from the previous toggle.
+        for _ in range(2):
+            action("fullscreen-window", "--id", audit.ids[label])
+            time.sleep(0.25)
+            action("fullscreen-window", "--id", audit.ids[label])
+            time.sleep(0.4)
+            audit.assert_layout(groups, focus=label)
+            wins = audit.windows()
+            assert [wins[audit.ids[key]]["layout"]["pos_in_scrolling_layout"][1] for key in stack] == [1, 2, 3]
+
+    def fullscreen_changed_stack(change):
+        audit.setup(count=3, side="C")
+        if change == "close-peer":
+            audit.spawn("D")
+            for _ in range(2):
+                action("consume-or-expel-window-right", "--id", audit.ids["D"])
+            time.sleep(0.2)
+        label = "D" if change == "close-peer" else "C"
+        action("fullscreen-window", "--id", audit.ids[label])
+        time.sleep(0.25)
+        if change in ("close-peer", "close-all-peers"):
+            audit.close("B")
+        elif change == "move":
+            destination = audit.empty()
+            audit.move(label, destination)
+        else:
+            action("move-window-to-floating", "--id", audit.ids[label])
+            time.sleep(0.3)
+            win = audit.windows()[audit.ids[label]]
+            assert win["is_floating"]
+            audit.assert_layout(["A", "B"], visible=False)
+            return
+        action("fullscreen-window", "--id", audit.ids[label])
+        time.sleep(0.4)
+        if change == "move":
+            audit.assert_layout(["C"], workspace=destination, focus="C")
+            audit.assert_layout(["A", "B"], visible=False)
+        else:
+            audit.assert_layout(["A", "CD"] if change == "close-peer" else ["A", "C"])
+
     def manual_expulsion():
         audit.setup()
         audit.spawn("C")
@@ -243,8 +304,11 @@ def cases(audit):
         wins = audit.windows()
         tiled = [w for w in wins.values() if w["workspace_id"] == audit.target]
         assert len(tiled) == 5
-        assert len({w["layout"]["pos_in_scrolling_layout"][0] for w in tiled}) == 2
-        audit.assert_visible(["A", "BCDE"])
+        rows = {}
+        for win in tiled:
+            col = win["layout"]["pos_in_scrolling_layout"][0]
+            rows[col] = rows.get(col, 0) + 1
+        assert sorted(rows.values()) == [1, 2, 2], rows
 
     def rapid_close():
         audit.setup()
@@ -337,6 +401,102 @@ def cases(audit):
         audit.move("B", destination, column=group)
         audit.assert_layout(["AB"] if group else ["B"], workspace=destination)
 
+    def fill_progression(side, fifth_side):
+        audit.setup(side=side)
+        audit.spawn("C")
+        audit.assert_layout(["AC", "B"] if side == "A" else ["A", "BC"], focus="C")
+        audit.spawn("D")
+        groups = ["AC", "BD"] if side == "A" else ["AD", "BC"]
+        audit.assert_layout(groups, focus="D")
+        audit.focus(fifth_side)
+        audit.spawn("E")
+        insertion = next(index + 1 for index, group in enumerate(groups) if fifth_side in group)
+        groups.insert(insertion, "E")
+        audit.assert_layout(groups, focus="E", visible=False)
+        # Open from the original full column, so F must find the nearest gap.
+        audit.focus(fifth_side)
+        audit.spawn("F")
+        groups[insertion] = "EF"
+        audit.assert_layout(groups, focus="F", visible=False)
+        audit.spawn("G")
+        groups.insert(insertion + 1, "G")
+        audit.assert_layout(groups, focus="G", visible=False)
+        audit.spawn("H")
+        groups[insertion + 1] = "GH"
+        audit.assert_layout(groups, focus="H", visible=False)
+
+    def fill_far_gap():
+        audit.setup(count=4)
+        audit.focus("B")
+        audit.spawn("E")
+        audit.assert_layout(["AD", "BC", "E"], visible=False)
+        audit.focus("A")
+        audit.spawn("F")
+        audit.assert_layout(["AD", "BC", "EF"], focus="F", visible=False)
+
+    def fill_manual_overflow():
+        audit.setup(count=4)
+        audit.assert_layout(["AD", "BC"])
+        for _ in range(2):
+            action("consume-or-expel-window-right", "--id", audit.ids["D"])
+        time.sleep(0.3)
+        audit.assert_layout(["A", "BCD"])
+        audit.focus("B")
+        audit.spawn("E")
+        audit.assert_layout(["AE", "BCD"], focus="E")
+
+    def fill_manual_split():
+        audit.setup(count=4)
+        action("consume-or-expel-window-right", "--id", audit.ids["D"])
+        time.sleep(0.2)
+        audit.focus("D")
+        action("move-column-right")
+        time.sleep(0.2)
+        audit.assert_layout(["A", "BC", "D"], visible=False)
+        audit.focus("B")
+        audit.spawn("E")
+        audit.assert_layout(["AE", "BC", "D"], focus="E", visible=False)
+
+    def fill_one_manual_column():
+        audit.setup(count=2)
+        action("consume-or-expel-window-left", "--id", audit.ids["B"])
+        time.sleep(0.2)
+        audit.assert_layout(["AB"])
+        audit.spawn("C")
+        audit.assert_layout(["AB", "C"], focus="C")
+        audit.spawn("D")
+        audit.assert_layout(["AB", "CD"], focus="D")
+
+    def fill_background(floating=False):
+        audit.setup(count=3)
+        audit.focus("C")
+        if floating:
+            audit.spawn("D")
+            action("move-window-to-floating", "--id", audit.ids["D"])
+            time.sleep(0.2)
+            audit.focus("C")
+            action("move-window-to-tiling", "--id", audit.ids["D"])
+            time.sleep(0.4)
+        else:
+            source = audit.empty()
+            audit.spawn("D")
+            audit.spawn("E")
+            audit.move("D", audit.target, follow=False)
+            audit.assert_layout(["E"], workspace=source, focus="E")
+            action("focus-workspace", audit.index(audit.target))
+            time.sleep(0.3)
+        audit.assert_layout(["AD", "BC"])
+
+    for side in "AB":
+        for fifth_side in "AB":
+            yield f"fill-progression-{side}-{fifth_side}", lambda side=side, fifth_side=fifth_side: fill_progression(side, fifth_side)
+    yield "fill-far-gap", fill_far_gap
+    yield "fill-manual-overflow", fill_manual_overflow
+    yield "fill-manual-split", fill_manual_split
+    yield "fill-one-manual-column", fill_one_manual_column
+    yield "fill-background-move", fill_background
+    yield "fill-floating-return", lambda: fill_background(True)
+
     yield "solo-and-second", basic
     for side in "AB":
         yield "open-" + side, lambda side=side: opening(side)
@@ -353,6 +513,13 @@ def cases(audit):
     yield "floating-roundtrip", floating_return
     yield "floating-source-solo", float_solo
     yield "fullscreen-roundtrip", fullscreen
+    for side in "AB":
+        for label in side + "CD":
+            yield f"fullscreen-stack-{side}-{label}", lambda side=side, label=label: fullscreen_stack(side, label)
+    for label in "BCD":
+        yield "fullscreen-single-stack-" + label, lambda label=label: fullscreen_stack("B", label, True)
+    for change in ("close-peer", "close-all-peers", "move", "floating"):
+        yield "fullscreen-changed-stack-" + change, lambda change=change: fullscreen_changed_stack(change)
     yield "manual-expel-consume", manual_expulsion
     yield "rapid-open", burst
     yield "rapid-close", rapid_close

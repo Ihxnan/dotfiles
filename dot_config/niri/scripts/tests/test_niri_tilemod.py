@@ -160,6 +160,99 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(tilemod.plan_solo_after_removal(1, windows, config(), MONITOR), [])
 
 
+class FullscreenStackTests(unittest.TestCase):
+    def setUp(self):
+        self.tracker = tilemod.FullscreenStacks()
+        self.location = lambda _: (config(), MONITOR)
+        self.stacked = {1: window(1), 2: window(2, 2, height=570),
+                        3: window(3, 2, row=2, focused=True, height=570)}
+        self.expelled = {1: window(1), 2: window(2, 2), 3: window(3, 3, focused=True)}
+
+    def enter(self):
+        self.tracker.observe(self.stacked, self.expelled, self.location)
+        full = {**self.expelled, 3: window(3, 3, focused=True, width=2000, height=1200)}
+        self.tracker.observe(self.expelled, full, self.location)
+        return full
+
+    def test_separate_expulsion_and_fullscreen_events_restore_stack(self):
+        self.enter()
+        self.assertEqual(self.tracker.plan_restore(3, self.expelled, MONITOR), [
+            ("FocusWindow", {"id": 3}), ("ConsumeOrExpelWindowLeft", {"id": 3}),
+        ])
+
+    def test_top_middle_bottom_restore_original_row(self):
+        for wid in (2, 3, 4):
+            with self.subTest(wid=wid):
+                tracker = tilemod.FullscreenStacks()
+                before = {key: window(key, 2, row=key - 1) for key in (2, 3, 4)}
+                after = {key: window(key, 2, row=index + 1)
+                         for index, key in enumerate(key for key in before if key != wid)}
+                after[wid] = window(wid, 3, focused=True, width=2000, height=1200)
+                tracker.observe(before, after, self.location)
+                after[wid] = window(wid, 3, focused=True)
+                actions = tracker.plan_restore(wid, after, MONITOR)
+                self.assertEqual(sum(name == "MoveWindowUp" for name, _ in actions), 4 - wid)
+
+    def test_fullscreen_and_manual_expulsion_do_not_trigger_restore(self):
+        full = self.enter()
+        self.assertEqual(self.tracker.plan_restore(3, full, MONITOR), [])
+        tracker = tilemod.FullscreenStacks()
+        tracker.observe(self.stacked, self.expelled, self.location)
+        self.assertEqual(tracker.plan_restore(3, self.expelled, MONITOR), [])
+
+    def test_provisional_duplicate_positions_do_not_save_false_origin(self):
+        before = {1: window(1), 2: window(2, 2), 3: window(3, 2, focused=True)}
+        self.tracker.observe(before, self.expelled, self.location)
+        self.assertEqual(self.tracker.origins, {})
+
+    def test_rejoining_stack_clears_unconfirmed_expulsion(self):
+        self.tracker.observe(self.stacked, self.expelled, self.location)
+        self.tracker.observe(self.expelled, self.stacked, self.location)
+        self.assertNotIn(3, self.tracker.origins)
+
+    def test_unconfirmed_expulsion_expires_but_fullscreen_does_not(self):
+        with patch.object(tilemod, "perf_counter", return_value=0):
+            self.tracker.observe(self.stacked, self.expelled, self.location)
+        with patch.object(tilemod, "perf_counter", return_value=2):
+            self.tracker.observe(self.expelled, self.expelled, self.location)
+        self.assertNotIn(3, self.tracker.origins)
+        full = self.enter()
+        with patch.object(tilemod, "perf_counter", return_value=float("inf")):
+            self.tracker.observe(full, full, self.location)
+        self.assertTrue(self.tracker.origins[3]["fullscreen"])
+
+    def test_closed_moved_floating_and_disabled_cancel_origin(self):
+        for replacement in (None, window(3, 3, workspace=2), window(3, col=None)):
+            self.enter()
+            after = dict(self.expelled)
+            if replacement is None:
+                del after[3]
+            else:
+                after[3] = replacement
+            self.tracker.observe(self.expelled, after, self.location)
+            self.assertNotIn(3, self.tracker.origins)
+        full = self.enter()
+        self.tracker.observe(full, full, lambda _: (config(disabled=True), MONITOR))
+        self.assertEqual(self.tracker.origins, {})
+
+    def test_changed_destination_or_missing_peers_does_not_merge(self):
+        self.enter()
+        for after in ({1: window(1), 3: window(3, 3, focused=True)},
+                      {**self.expelled, 2: window(2, 1, row=2)},
+                      {**self.expelled, 2: window(2, 2, width=2000, height=1200)}):
+            self.assertEqual(self.tracker.plan_restore(3, after, MONITOR), [])
+
+    def test_surviving_peer_and_background_focus_are_preserved(self):
+        before = {1: window(1, row=1), 2: window(2, row=2), 3: window(3, row=3)}
+        full = {1: window(1), 2: window(2, row=2),
+                3: window(3, 2, focused=True, width=2000, height=1200)}
+        self.tracker.observe(before, full, self.location)
+        after = {1: window(1), 3: window(3, 2), 4: window(4, workspace=2, focused=True)}
+        actions = self.tracker.plan_restore(3, after, MONITOR)
+        self.assertIn(("ConsumeOrExpelWindowLeft", {"id": 3}), actions)
+        self.assertEqual(actions[-1], ("FocusWindow", {"id": 4}))
+
+
 class ConfigAndIPCTests(unittest.TestCase):
     def test_event_stream_eof_is_an_error_so_service_can_restart(self):
         ipc = object.__new__(tilemod.NiriIPC)
@@ -188,6 +281,7 @@ class ConfigAndIPCTests(unittest.TestCase):
         for changes in (
             {"num_stack": -1}, {"num_stack": True}, {"column_bounds": [1, "2"]},
             {"column_bounds": [0, 2]}, {"disabled": "false"}, {"action_maximize": "invalid"},
+            {"fill_available_columns": "true"},
         ):
             with self.assertRaises(ValueError):
                 tilemod.validate_tiling_config(config(**changes))
@@ -285,7 +379,7 @@ class StatefulIPC(FakeIPC):
             if name == "FocusWindow":
                 for win in self.windows.values():
                     win["is_focused"] = win["id"] == args["id"]
-            elif name.startswith("ConsumeOrExpel") or name == "MoveColumnLeft":
+            elif name.startswith("ConsumeOrExpel") or name in ("MoveColumnLeft", "MoveColumnRight"):
                 wid = args.get("id", tilemod.get_focused_id(self.windows))
                 win = self.windows[wid]
                 workspace_id = win["workspace_id"]
@@ -297,9 +391,9 @@ class StatefulIPC(FakeIPC):
                 ]
                 source = next(index for index, col in enumerate(cols) if wid in col)
                 step = -1 if name.endswith("Left") else 1
-                if name == "MoveColumnLeft":
-                    if source > 0:
-                        cols[source - 1], cols[source] = cols[source], cols[source - 1]
+                if name in ("MoveColumnLeft", "MoveColumnRight"):
+                    if 0 <= source + step < len(cols):
+                        cols[source + step], cols[source] = cols[source], cols[source + step]
                 elif len(cols[source]) > 1:
                     cols[source].remove(wid)
                     cols.insert(source if step == -1 else source + 1, [wid])
@@ -310,6 +404,105 @@ class StatefulIPC(FakeIPC):
                     for row_index, key in enumerate(col, 1):
                         self.windows[key]["layout"]["pos_in_scrolling_layout"] = [col_index, row_index]
         return result
+
+
+class AvailableColumnTests(unittest.TestCase):
+    def apply(self, groups, source, incoming=1, **settings):
+        items, wid = [], 1
+        for col, count in enumerate(groups, 1):
+            for row in range(1, count + 1):
+                items.append(window(wid, col, row=row))
+                wid += 1
+        first_new = wid
+        for item in items:
+            if tilemod.get_col_index(item) >= source:
+                item["layout"]["pos_in_scrolling_layout"][0] += 1
+        items.extend(window(key, source, row=index + 1, focused=index == 0)
+                     for index, key in enumerate(range(wid, wid + incoming)))
+        ipc = StatefulIPC(windows=items)
+        actions = plan(items, new_id=first_new, moved=incoming > 1,
+                       num_stack=2, fill_available_columns=True, **settings)
+        tilemod.commit_actions(ipc, actions)
+        return ipc, first_new
+
+    def test_fourth_window_fills_other_column_on_both_sides(self):
+        for groups, source in (([1, 2], 3), ([2, 1], 2)):
+            ipc, new_id = self.apply(groups, source)
+            rows = tilemod.get_rows_per_column(ipc.windows)
+            self.assertEqual(list(rows.values()), [2, 2])
+            self.assertEqual(tilemod.get_focused_id(ipc.windows), new_id)
+
+    def test_full_columns_leave_new_column_beside_preferred_column(self):
+        for source in (2, 3):
+            ipc, new_id = self.apply([2, 2], source)
+            self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), source)
+            self.assertEqual(moves(ipc.sent), [])
+
+    def test_preferred_column_wins_then_nearest_gap_with_left_tie_break(self):
+        for groups, source, expected_peer in (([1, 1, 1], 3, 2),
+                                              ([1, 2, 1], 3, 1),
+                                              ([2, 2, 2, 1], 2, 7)):
+            ipc, new_id = self.apply(groups, source)
+            self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]),
+                             tilemod.get_col_index(ipc.windows[expected_peer]))
+
+    def test_whole_incoming_column_distributes_across_multiple_gaps(self):
+        ipc, new_id = self.apply([1, 1], 3, incoming=2)
+        self.assertEqual(sorted(tilemod.get_rows_per_column(ipc.windows).values()), [2, 2])
+        self.assertNotEqual(tilemod.get_col_index(ipc.windows[new_id]),
+                            tilemod.get_col_index(ipc.windows[new_id + 1]))
+
+    def test_preserves_manually_overfilled_column(self):
+        ipc, new_id = self.apply([3, 1], 2)
+        self.assertEqual([ipc.windows[key]["layout"]["pos_in_scrolling_layout"] for key in (1, 2, 3)],
+                         [[1, 1], [1, 2], [1, 3]])
+        self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), tilemod.get_col_index(ipc.windows[4]))
+
+    def test_one_manually_stacked_column_gets_second_column_first(self):
+        ipc, new_id = self.apply([3], 2)
+        self.assertEqual(tilemod.get_col_index(ipc.windows[new_id]), 2)
+        self.assertEqual(moves(ipc.sent), [])
+
+    def test_column_bounds_and_last_only_are_respected(self):
+        ipc, _ = self.apply([1, 2, 1], 3, column_bounds=[2, 2])
+        self.assertEqual(moves(ipc.sent), [])
+        ipc, _ = self.apply([1, 2, 1], 3, autostack_last_column_only=True)
+        self.assertEqual(moves(ipc.sent), [])
+
+    def test_fullscreen_column_is_not_a_gap(self):
+        items = [window(1, width=2000, height=1200), window(2, 2),
+                 window(3, 2, row=2), window(4, 3, focused=True)]
+        actions = plan(items, num_stack=2, fill_available_columns=True)
+        self.assertEqual(actions, [])
+
+    def test_layout_invariants_for_varied_manual_layouts_and_column_moves(self):
+        from itertools import product
+        for columns in range(1, 5):
+            for groups in product((1, 2, 3), repeat=columns):
+                for source in range(2, columns + 2):
+                    for incoming in (1, 2, 3):
+                        with self.subTest(groups=groups, source=source, incoming=incoming):
+                            ipc, new_id = self.apply(groups, source, incoming)
+                            self.assertEqual(set(ipc.windows), set(range(1, new_id + incoming)))
+                            self.assertEqual(tilemod.get_focused_id(ipc.windows), new_id)
+                            old_ids = list(range(1, new_id))
+                            old_cols = []
+                            offset = 0
+                            spare = sum(max(0, 2 - count) for count in groups) if columns >= 2 else 0
+                            for count in groups:
+                                peers = old_ids[offset:offset + count]
+                                offset += count
+                                col = tilemod.get_col_index(ipc.windows[peers[0]])
+                                self.assertTrue(all(tilemod.get_col_index(ipc.windows[key]) == col for key in peers))
+                                self.assertEqual([ipc.windows[key]["layout"]["pos_in_scrolling_layout"][1]
+                                                  for key in peers], list(range(1, count + 1)))
+                                self.assertLessEqual(sum(tilemod.get_col_index(win) == col for win in ipc.windows.values()),
+                                                     max(2, count))
+                                old_cols.append(col)
+                            self.assertEqual(old_cols, sorted(set(old_cols)))
+                            placed = sum(tilemod.get_col_index(ipc.windows[key]) in old_cols
+                                         for key in range(new_id, new_id + incoming))
+                            self.assertEqual(placed, min(incoming, spare))
 
 
 class StatefulLayoutTests(unittest.TestCase):
@@ -373,6 +566,20 @@ class StatefulLayoutTests(unittest.TestCase):
 
 
 class DeferredEventTests(unittest.TestCase):
+    def test_fullscreen_exit_restores_stack_after_separate_layout_events(self):
+        command = FakeIPC()
+
+        def events():
+            yield "WindowsChanged", {"windows": [window(1), window(2, 2), window(3, 2, row=2)]}
+            yield "WindowLayoutsChanged", {"changes": [[3, window(3, 3)["layout"]]]}
+            yield "WindowLayoutsChanged", {"changes": [[3, window(3, 3, width=2000, height=1200)["layout"]]]}
+            self.assertEqual(command.sent, [])
+            command.windows = {1: window(1), 2: window(2, 2), 3: window(3, 3, focused=True)}
+            yield "WindowLayoutsChanged", {"changes": [[3, window(3, 3)["layout"]]]}
+
+        self.run_main(FakeIPC(events=events()), command)
+        self.assertEqual(moves(command.sent), [("ConsumeOrExpelWindowLeft", 3)])
+
     def test_manual_unmaximize_repairs_view_and_preserves_right_focus(self):
         command = StatefulIPC(windows=[window(1), window(2, 2, focused=True)])
         events = [

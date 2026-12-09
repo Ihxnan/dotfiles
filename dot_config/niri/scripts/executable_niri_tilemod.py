@@ -68,6 +68,11 @@ def build_parser():
         help="When a window is moved into another workspace, treat it as a newly spawned window",
     )
     parser.add_argument(
+        "--fill_available_columns",
+        action="store_true",
+        help="Fill the nearest column with spare rows when the preferred column is full",
+    )
+    parser.add_argument(
         "--autostack_last_column_only",
         action="store_true",
         help="Only enable auto-stacking when the new window is opened in the last-most column",
@@ -425,10 +430,69 @@ def validate_tiling_config(config: dict) -> None:
     for key in (
         "maximize_solos_on_open", "maximize_solos_on_close", "collapse_solos_on_open",
         "allow_outer_stack", "apply_to_moved_windows", "autostack_last_column_only",
-        "right_to_left", "disabled",
+        "right_to_left", "disabled", "fill_available_columns",
     ):
-        if type(config[key]) is not bool:
+        if type(config.get(key, False)) is not bool:
             raise ValueError(f"{key} must be a boolean")
+
+
+def plan_available_stacks(tiled, incoming, config, monitor):
+    """Fill spare rows without moving existing columns relative to each other.
+
+    Model each expulsion/consumption so a whole column move can distribute its
+    tiles across several gaps. Only incoming tiles may leave their current column.
+    """
+    columns = [
+        sorted((wid for wid in tiled if get_col_index(tiled[wid]) == col),
+               key=lambda wid: tiled[wid]["layout"]["pos_in_scrolling_layout"][1])
+        for col in sorted(get_rows_per_column(tiled))
+    ]
+    ordered = sorted(incoming, key=lambda wid: tiled[wid]["layout"]["pos_in_scrolling_layout"][1])
+    source = next(col for col in columns if ordered[0] in col)
+    existing = [col for col in columns if col is not source]
+    if len(existing) < 2 or config["num_stack"] < 2:
+        return [], set()
+    source_index = columns.index(source)
+    if config["autostack_last_column_only"] and source_index != (1 if config["right_to_left"] else len(columns) - 1):
+        return [], set()
+    preferred = columns[max(0, source_index - 1)]
+    if preferred is source:
+        preferred = existing[0]
+    start, end = sorted(config["column_bounds"])
+    eligible = [col for index, col in enumerate(existing, 1)
+                if start <= (len(existing) - index + 1 if config["right_to_left"] else index) <= end
+                and all(get_missing_size_state(tiled[wid], monitor) != WindowSizeState.FULLSCREEN for wid in col)]
+    actions, merged = [], set()
+    for wid in ordered:
+        available = [col for col in eligible if len(col) < config["num_stack"]]
+        if not available:
+            break
+        target = min(available, key=lambda col: (abs(existing.index(col) - existing.index(preferred)), existing.index(col)))
+        source = next(col for col in columns if wid in col)
+        if get_missing_size_state(tiled[wid], monitor) == WindowSizeState.MAX_TO_EDGES:
+            actions.append(("MaximizeWindowToEdges", {"id": wid}))
+        if len(source) > 1:
+            actions.append(("ConsumeOrExpelWindowRight", {"id": wid}))
+            source.remove(wid)
+            detached = [wid]
+            columns.insert(columns.index(source) + 1, detached)
+            source = detached
+        # Put just this incoming column immediately to the right of its target.
+        # Removing it shifts target indices when it started on the left.
+        source_index, target_index = columns.index(source), columns.index(target)
+        desired_index = target_index + (source_index > target_index)
+        distance = desired_index - source_index
+        if distance:
+            actions.append(("FocusWindow", {"id": wid}))
+            actions.extend(("MoveColumnRight" if distance > 0 else "MoveColumnLeft", {})
+                           for _ in range(abs(distance)))
+            columns.remove(source)
+            columns.insert(desired_index, source)
+        actions.append(("ConsumeOrExpelWindowLeft", {"id": wid}))
+        target.append(wid)
+        columns.remove(source)
+        merged.add(wid)
+    return actions, merged
 
 
 def plan_window_open(
@@ -493,6 +557,18 @@ def plan_window_open(
         rows = get_rows_per_column(others)
         target_col = None
         capacity = 0
+        fill_available = config.get("fill_available_columns", False)
+        if fill_available:
+            stack_actions, merged = plan_available_stacks(tiled, incoming, config, monitor)
+            actions.extend(stack_actions)
+            # A moved maximized tile left in its own column still needs a normal
+            # width. Merged tiles inherit their destination column width.
+            remaining = [wid for wid in incoming if wid not in merged]
+            if is_moved and remaining:
+                remaining_id = remaining[0]
+                remaining_state = get_missing_size_state(tiled[remaining_id], monitor)
+                if remaining_state in (WindowSizeState.MAX_COLUMN, WindowSizeState.MAX_TO_EDGES):
+                    half_width(remaining_id, remaining_state)
 
         # Leave space for the second column, even when the first is stacked.
         allow_stack = len(rows) >= 2
@@ -502,7 +578,7 @@ def plan_window_open(
         if config["allow_outer_stack"]:
             candidates.append(source_col - 2 if config["right_to_left"] else source_col + 1)
         start, end = sorted(config["column_bounds"])
-        for col in candidates if allow_stack else ():
+        for col in candidates if allow_stack and not fill_available else ():
             if col not in rows:
                 continue
             # Bounds refer to existing columns before insertion of the new one.
@@ -541,7 +617,7 @@ def plan_window_open(
                 for _ in range(2 if remaining > 1 else 1):
                     act(direction, id=wid)
                 remaining -= 1
-        else:
+        elif not fill_available:
             if others and is_moved and state in (WindowSizeState.MAX_COLUMN, WindowSizeState.MAX_TO_EDGES):
                 half_width(window_id, state)
             if config["right_to_left"]:
@@ -646,6 +722,95 @@ def restore_two_column_view(niri: NiriIPC, workspace_id: int, monitor: dict) -> 
     return True
 
 
+class FullscreenStacks:
+    """Remember stacks across niri's separate expulsion and fullscreen events."""
+
+    def __init__(self):
+        self.origins = {}
+
+    def observe(self, before, windows, location_config):
+        now = perf_counter()
+        for wid, win in windows.items():
+            pos = win["layout"]["pos_in_scrolling_layout"]
+            if pos is None or win.get("is_floating"):
+                self.origins.pop(wid, None)
+                continue
+            location = location_config(win["workspace_id"])
+            if location is None or location[0]["disabled"]:
+                self.origins.pop(wid, None)
+                continue
+            origin = self.origins.get(wid)
+            current = get_tiled_workspace_windows(windows, win["workspace_id"])
+            solo = sum(get_col_index(item) == pos[0] for item in current.values()) == 1
+            if origin is not None and (
+                origin["workspace"] != win["workspace_id"]
+                or (not origin["fullscreen"] and now >= origin["deadline"])
+                or (not origin["fullscreen"] and not solo)
+            ):
+                self.origins.pop(wid, None)
+                origin = None
+            old = before.get(wid)
+            if origin is None and old is not None and old["workspace_id"] == win["workspace_id"]:
+                old_pos = old["layout"]["pos_in_scrolling_layout"]
+                if old_pos is not None and old_pos != pos and not old.get("is_floating"):
+                    old_tiled = get_tiled_workspace_windows(before, win["workspace_id"])
+                    positions = [tuple(item["layout"]["pos_in_scrolling_layout"]) for item in old_tiled.values()]
+                    if len(set(positions)) != len(positions):
+                        continue
+                    peers = sorted(
+                        (key for key, item in old_tiled.items()
+                         if get_col_index(item) == old_pos[0]),
+                        key=lambda key: before[key]["layout"]["pos_in_scrolling_layout"][1],
+                    )
+                    if len(peers) > 1 and solo:
+                        origin = {"workspace": win["workspace_id"], "order": peers,
+                                  "fullscreen": False, "deadline": now + 1.0}
+                        self.origins[wid] = origin
+            if origin is not None and get_missing_size_state(win, location[1]) == WindowSizeState.FULLSCREEN:
+                origin["fullscreen"] = True
+        for wid in self.origins.keys() - windows.keys():
+            self.origins.pop(wid, None)
+
+    def plan_restore(self, wid, windows, monitor):
+        origin = self.origins.get(wid)
+        if origin is None or not origin["fullscreen"]:
+            return []
+        win = windows.get(wid)
+        if win is None or win["workspace_id"] != origin["workspace"] or win.get("is_floating"):
+            return []
+        tiled = get_tiled_workspace_windows(windows, origin["workspace"])
+        if wid not in tiled or get_missing_size_state(win, monitor) == WindowSizeState.FULLSCREEN:
+            return []
+        source_col = get_col_index(win)
+        if sum(get_col_index(item) == source_col for item in tiled.values()) != 1:
+            return []
+        peers = [key for key in origin["order"] if key != wid and key in tiled]
+        if not peers:
+            return []
+        target_col = get_col_index(tiled[peers[0]])
+        # A moved/rearranged stack takes precedence over its old fullscreen origin.
+        if source_col != target_col + 1 or any(get_col_index(tiled[key]) != target_col for key in peers):
+            return []
+        destination = sorted(
+            (key for key in tiled if get_col_index(tiled[key]) == target_col),
+            key=lambda key: tiled[key]["layout"]["pos_in_scrolling_layout"][1],
+        )
+        if [key for key in destination if key in peers] != peers:
+            return []
+        if any(get_missing_size_state(tiled[key], monitor) == WindowSizeState.FULLSCREEN for key in destination):
+            return []
+        focused_id = get_focused_id(windows)
+        if focused_id is None:
+            return []
+        later = origin["order"][origin["order"].index(wid) + 1:]
+        insertion = next((index for index, key in enumerate(destination) if key in later), len(destination))
+        actions = [("FocusWindow", {"id": wid}), ("ConsumeOrExpelWindowLeft", {"id": wid})]
+        actions.extend(("MoveWindowUp", {}) for _ in range(len(destination) - insertion))
+        if focused_id != wid:
+            actions.append(("FocusWindow", {"id": focused_id}))
+        return actions
+
+
 def main(argv=None):
     global NOTIFY_UNEXPECTED, DEBUG
     # Get script configs
@@ -686,6 +851,7 @@ def main(argv=None):
             "collapse_solos_on_open": ARG_COLLAPSE_SOLOS_ON_OPEN,
             "allow_outer_stack": ARG_ALLOW_OUTER_STACK,
             "apply_to_moved_windows": ARG_APPLY_TO_MOVED_WINDOWS,
+            "fill_available_columns": args.fill_available_columns,
             "autostack_last_column_only": ARG_AUTOSTACK_LAST_ONLY,
             "autostack_into_row_gaps": ARG_AUTOSTACK_INTO_GAPS,
             "right_to_left": ARG_ENABLE_RTL,
@@ -744,6 +910,7 @@ def main(argv=None):
         pending_opens: dict[int, tuple[dict, dict, bool]] = {}
         pending_views: dict[int, float] = {}
         pending_solos: dict[int, tuple[int, float]] = {}
+        fullscreen_stacks = FullscreenStacks()
         ok_monitors, outputs_data = niri.message("Outputs")
         all_monitor_dict: dict[str, dict] = outputs_data["Outputs"] if ok_monitors else {}
 
@@ -803,6 +970,9 @@ def main(argv=None):
             closed_win_dict = None
             is_win_move_wspace_event = False
             previous_windows = {}
+            # Window layout dicts are replaced below, so a shallow snapshot keeps
+            # the previous column membership even across partial layout events.
+            before_event = {wid: dict(win) for wid, win in all_win_dict.items()}
 
             # Handle events
             if "WindowFocusChanged" == evt_name:
@@ -975,6 +1145,23 @@ def main(argv=None):
             # .............................................................................................................
             # %% Window management
 
+            if evt_name in ("WindowLayoutsChanged", "WindowOpenedOrChanged", "WindowClosed"):
+                fullscreen_stacks.observe(before_event, all_win_dict, location_config)
+                for window_id, origin in list(fullscreen_stacks.origins.items()):
+                    cached = all_win_dict.get(window_id)
+                    location = location_config(origin["workspace"])
+                    if not origin["fullscreen"] or cached is None or location is None:
+                        continue
+                    if get_missing_size_state(cached, location[1]) == WindowSizeState.FULLSCREEN:
+                        continue
+                    layout_windows = read_windows(niri)
+                    current = layout_windows.get(window_id)
+                    if current is not None and get_missing_size_state(current, location[1]) == WindowSizeState.FULLSCREEN:
+                        continue
+                    actions = fullscreen_stacks.plan_restore(window_id, layout_windows, location[1])
+                    fullscreen_stacks.origins.pop(window_id, None)
+                    if actions and commit_actions(niri, actions):
+                        pending_views[origin["workspace"]] = perf_counter() + 1.0
 
             # Plan each relevant event against compositor state. Event payload layouts
             # may still use duplicate column indices while an insertion is in progress.

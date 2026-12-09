@@ -1,6 +1,8 @@
-# 单窗口铺满；优先两列并排；后续窗口并入目标列；跨工作区移入也参与布局。
+# 单窗口铺满；优先两列；自动放置最多两行，优先聚焦列，其次最近空位。
+# 手动拆分/合并不重排；跨工作区移入、返回平铺沿用此规则。
 [default]
-num_stack = 1000
+num_stack = 2
+fill_available_columns = true
 column_bounds = [1, 1000]
 allow_outer_stack = false
 apply_to_moved_windows = true
