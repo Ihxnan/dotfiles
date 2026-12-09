@@ -3,6 +3,9 @@
 **/AGENTS.md
 **/README.md
 **/*.log
+tests
+tests/**
+archinstall.sh
 
 # 没有 age 密钥时跳过加密文件，避免 chezmoi apply 整体中止
 {{ if eq (len (glob (joinPath .chezmoi.homeDir ".config" "chezmoi" "key.txt"))) 0 }}

@@ -13,8 +13,7 @@ screenshot-path "~/Pictures/Screenshots/Niri-screenshots/%Y-%m-%d_%H-%M-%S.png"
 // 环境变量
 
 environment {
-    LANGUAGE "zh_CN:en"
-    LANG "zh_CN.UTF-8"
+    // Inherit the system locale chosen during installation.
     // 输入法环境变量
     XMODIFIERS "@im=fcitx"
     QT_IM_MODULES "wayland;fcitx"
@@ -179,19 +178,19 @@ debug {
 
 
 include "dms/binds.kdl"
-include "dms/alttab.kdl"
-include "dms/supertab.kdl"
+// DMS creates these files after the first session starts.
+include optional=true "dms/alttab.kdl"
+include optional=true "compat-effects.kdl"
 include optional=true "shorin-windowrules.kdl"
 include optional=true "dms/windowrules.kdl"
-include "dms/cursor.kdl"
-include "dms/outputs.kdl"
-include "dms/colors.kdl"
+include optional=true "dms/cursor.kdl"
+include optional=true "dms/outputs.kdl"
+include optional=true "dms/colors.kdl"
 
-// 取消下面这行的注释启动shorin预先准备好的blur配置
-include "blur.kdl"
+// setup-desktop probes blur/supertab support and enables compatible effects.
 
-include "dms/layout.kdl"
-include "dms/input.kdl"
+include optional=true "dms/layout.kdl"
+include optional=true "dms/input.kdl"
 
 include optional=true "lx-lyrics.kdl"
 

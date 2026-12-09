@@ -45,7 +45,7 @@ for file in files:
     if args.type == "cpp":
         file.write_text(cpp_tmpl)
     elif args.type == "contest":
-        content = Path("/home/ihxnan/Github/Template/Template/contest.hpp").read_text()
+        content = (Path.home() / "Github/Template/Template/contest.hpp").read_text()
         file.write_text(content)
     else:
         file.write_text(py_tmpl)

@@ -1,6 +1,7 @@
 #
 # ~/.bashrc
 #
+export EDITOR=nvim
 
 # Shared Python modules (also available in virtual environments).
 case ":${PYTHONPATH-}:" in

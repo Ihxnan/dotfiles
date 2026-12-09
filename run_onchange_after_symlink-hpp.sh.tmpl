@@ -3,20 +3,18 @@ set -euo pipefail
 
 {{- if eq .chezmoi.os "linux" }}
 {{- $src := joinPath .chezmoi.sourceDir "Github" "Template" }}
-{{- $cmd := printf "find %q \\( -name '*.hpp' -o -name '*symlink.py' \\) -print0 | sort -z | xargs -0 cat | sha256sum" $src }}
-# hpp-checksum: {{ output "bash" "-c" $cmd }}
+{{- $cmd := printf "set -eo pipefail; cd %s; find . -type f \\( -name '*.hpp' -o -name '*.py' \\) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum" ($src | shellQuote) }}
+# template-checksum: {{ output "bash" "-c" $cmd }}
 
 symlink_py="$HOME/Github/Template/symlink.py"
 if [ ! -f "$symlink_py" ]; then
-  echo "==> 跳过：找不到 $symlink_py"
-  exit 0
+  echo "==> 错误：找不到 $symlink_py；请先部署 Template 文件再重试 apply" >&2
+  exit 1
 fi
 
-echo "==> 刷新 /usr/local/include 下的 .hpp 符号链接"
-if sudo -n true 2>/dev/null || [ -t 0 ] || [ -t 1 ]; then
-  sudo python3 "$symlink_py" -c -v
-else
-  echo "==> 跳过：非交互环境且 sudo 需要密码，请手动执行："
-  echo "    sudo python3 $symlink_py -c -v"
-fi
+echo "==> 配置当前用户的 Python 模板"
+python3 "$symlink_py" --python-only
+echo "==> 刷新 /usr/local/include 下本模板管理的头文件链接"
+# sudo 失败必须返回非零，使 run_onchange 在下次 apply 重试。
+sudo python3 "$symlink_py" --cpp-only -c -v
 {{- end }}

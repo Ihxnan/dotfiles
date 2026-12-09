@@ -18,6 +18,6 @@ window-rule {
 
 binds {
     Mod+M hotkey-overlay-title="歌词 Lyrics" {
-        spawn "/home/ihxnan/.local/bin/lx-lyrics-toggle"
+        spawn "~/.local/bin/lx-lyrics-toggle"
     }
 }

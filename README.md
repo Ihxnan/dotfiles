@@ -26,6 +26,24 @@
 
 ## 用法
 
+### 从 Arch ISO 安装基础系统
+
+`archinstall.sh` 只在 x86_64 UEFI 模式启动的 Arch ISO 中以 root 运行，交互确认后会格式化指定的整盘或根分区。它负责磁盘/Btrfs 子卷、基础系统、Linux LTS 和 Zen 双内核与固件、GRUB、磁盘 swap/休眠、NetworkManager、用户和 sudo。额外预装 `git` 与 `chezmoi`，用于重启后的配置入口。不会自动执行 chezmoi apply。
+
+ISO 阶段不再安装 `base-devel`、Neovim、内核头文件、paru 或 ZRAM，也不添加第三方仓库。内核头文件只有编译外部模块（如 DKMS）时才需要，按所用内核单独安装。
+
+重启后登录创建的普通用户，用 NetworkManager 联网（有线通常自动连接；无线可用 `nmcli --ask device wifi connect SSID`），然后执行：
+
+```bash
+chezmoi init ihxnan --apply
+```
+
+chezmoi 负责桌面/开发软件、第三方仓库与签名密钥、AUR 字体及构建依赖、服务、个人配置和 ZRAM。它不会重新分区或重装引导器。`archinstall.sh` 与根目录测试被部署忽略，不会复制到用户主目录。
+
+应用完成后重新登录，在本地 TTY 执行 `niri-session` 启动桌面。首次启动前缺少的 DMS 动态配置允许暂时跳过；安装后的兼容检查会验证 niri 配置，并按当前 niri 支持情况启用模糊和 supertab。虚拟机需要提供 niri 支持的图形加速；仅有软件 EGL 的虚拟显卡可能无法从 TTY 显示桌面。实际验证记录见 [KVM 验证记录](tests/KVM-validation.md)。
+
+### 应用个人配置
+
 首次安装可直接使用默认目录克隆并应用：
 
 ```bash
@@ -105,7 +123,9 @@ chezmoi 命名规则：
 ├── .chezmoi.toml.tmpl                              # age 加密、sourceDir、merge 工具
 ├── .chezmoiignore.tmpl                             # 忽略规则与无密钥时的降级处理
 ├── .chezmoidata/packages.yaml                      # 包清单、服务、用户组
+├── archinstall.sh                                 # Arch ISO 基础安装入口，不部署
 ├── run_onchange_after_install-packages.sh.tmpl     # 装包与系统初始化
+├── run_onchange_after_setup-system.sh.tmpl         # 装包后配置 ZRAM / Zswap
 ├── run_onchange_after_symlink-hpp.sh.tmpl          # 刷新 /usr/local/include 头文件链接
 ├── dot_agents/                                     # agent skills，安装到 ~/.agents
 ├── dot_config/                                     # 各应用配置
@@ -130,15 +150,22 @@ chezmoi 命名规则：
   - 同时声明 `system_services`、`user_services`、`user_groups`
 - `run_onchange_after_install-packages.sh.tmpl`
   - 按需添加 `archlinuxcn` 与 `shorin-arch` 仓库
+  - 初始化 pacman 本地签名密钥，兼容尚未初始化密钥环的 Arch 容器；仓库密钥签名失败时中止安装
   - 导入并本地签名对应的 GPG key
   - 执行 `pacman -Syu --noconfirm`，再按清单用 `--needed --noconfirm` 安装软件包
-  - 启用 `sshd.service`、`libvirtd.socket` 和用户的 `pipewire-pulse.socket`，并把当前用户加入 `libvirt` 组；服务失败会输出警告，加入新组通常需要重新登录
+  - 启用 `sshd.service`、`libvirtd.socket` 和用户的 `pipewire-pulse.socket`，并把当前用户加入 `libvirt` 组；真实系统服务启动失败会中止，离线环境延迟到启动/登录，加入新组通常需要重新登录
   - JetBrains Maple Mono 字体从 AUR 安装（shorin 仓库已下架）；终端 AI 助手使用拆包后的 `miyu-tui`
   - AUR 清单非空且没有 `paru` 时，会通过 `paru-bin` 构建安装它
+- `run_onchange_after_setup-system.sh.tmpl`
+  - 在装包之后配置 ZRAM：容量等于内存、Zstd 压缩、swap 优先级 100
+  - 用 systemd 服务在 ZRAM 创建前关闭 Zswap；不改写 GRUB 或已有磁盘 swap/休眠目标
+  - 已启用的 ZRAM 不会重启，新参数下次启动生效；容器中只写入配置并启用服务，重启后生效
+- `dot_config/paru/paru.conf` 与各 shell / `environment.d` 配置
+  - chezmoi 管理 paru 的 `BottomUp` 和 `EDITOR=nvim`；桌面环境变量重新登录后生效
 - `run_onchange_after_symlink-hpp.sh.tmpl`
-  - 对 source 的 `Github/Template/` 下 `.hpp` 与 `*symlink.py` 计算内容校验和
-  - 变化时执行部署后的 `sudo python3 ~/Github/Template/symlink.py -c -v`
-  - 找不到 `symlink.py`，或非交互环境无法取得 sudo 时跳过
+  - 对 source 的 `Github/Template/` 下 `.hpp`、`.py` 的文件名与内容计算校验和
+  - 先以普通用户配置 Python，再通过 sudo 刷新 C++ 链接；只清理指向本模板目录的头文件链接
+  - 文件缺失或 sudo 失败会返回错误，下次 apply 可以重试
 
 ### 应用配置
 
@@ -291,7 +318,7 @@ uv run --offline --no-project --no-cache python -B \
 完整 apply 可能包含以下操作：
 
 1. **替换 `$HOME` 下的受管文件**。先检查差异并备份或 `re-add` 要保留的本机修改；chezmoi 可能提示覆盖冲突，但不应将其当作备份工具。
-2. **`symlink.py -c`** —— 删除 `/usr/local/include` **顶层的所有符号链接**；建立头文件链接时，还会 `unlink()` 与目标名称冲突的普通文件。目标名称去掉 `.hpp` 后缀，例如 `contest.hpp` 对应 `/usr/local/include/contest`。
+2. **`symlink.py -c`** —— 清理 `/usr/local/include` 顶层指向本模板目录的 `.hpp` 链接；保留其他链接，遇到同名普通文件或无关链接时拒绝覆盖。目标名称去掉 `.hpp` 后缀，例如 `contest.hpp` 对应 `/usr/local/include/contest`。
 3. **修改系统配置** —— 装包脚本会追加 `/etc/pacman.conf` 仓库、导入并签名 GPG key、执行 `pacman -Syu`、启用服务、修改用户组。
 4. **自动执行脚本** —— `run_onchange_*` 会在模板内容或数据变化时随 apply 运行，可能直接触发上述系统级操作。
 

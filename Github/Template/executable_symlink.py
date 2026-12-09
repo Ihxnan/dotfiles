@@ -91,7 +91,7 @@ def configure_cpp(args):
     if args.clean and target.exists():
         cleaned = 0
         for item in sorted(target.iterdir()):
-            if item.is_symlink():
+            if item.is_symlink() and owned_cpp_link(item):
                 if args.dry_run:
                     print(f"[dry-run] 将删除: {item} -> {os.readlink(item)}")
                 else:
@@ -120,6 +120,8 @@ def configure_cpp(args):
         try:
             if dest.exists() and not dest.is_symlink():
                 raise OSError(f"拒绝覆盖非符号链接文件: {dest}")
+            if dest.is_symlink() and not owned_cpp_link(dest):
+                raise OSError(f"拒绝覆盖其他工具的符号链接: {dest}")
             if args.dry_run:
                 print(f"[dry-run] 将链接: {dest} -> {source}")
             elif not dest.is_symlink() or dest.resolve() != source:
@@ -136,6 +138,13 @@ def configure_cpp(args):
     return failed
 
 
+def owned_cpp_link(path):
+    # strict=False also recognizes our stale links after a header is removed.
+    # Do not follow the final target: a header may itself be a symlink.
+    target = Path(os.path.abspath(path.parent / os.readlink(path)))
+    return target.is_relative_to(SRC_DIR) and target.suffix == ".hpp"
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="链接 C++ 头文件，并配置当前用户的 Python 模板与 fish 导入路径。",
@@ -144,12 +153,12 @@ def main():
   ./symlink.py --python-only         # 仅配置 Python，无需 sudo
   sudo ./symlink.py --cpp-only       # 仅配置 C++
   ./symlink.py -d                    # 预览全部操作
-  sudo ./symlink.py -c -v            # 清理 C++ 目标中的全部符号链接后重新配置""",
+  sudo ./symlink.py -c -v            # 仅清理指向本模板目录的头文件链接后重新配置""",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-d", "--dry-run", action="store_true", help="仅预览，不修改文件")
     parser.add_argument("-v", "--verbose", action="store_true", help="显示详细信息")
-    parser.add_argument("-c", "--clean", action="store_true", help="清理 C++ 目标目录中全部符号链接，不清理 Python 配置")
+    parser.add_argument("-c", "--clean", action="store_true", help="仅清理指向本模板目录的头文件链接，不清理其他链接或 Python 配置")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--python-only", action="store_true", help="仅配置 Python 模板与 fish 路径，无需 sudo")
     mode.add_argument("--cpp-only", action="store_true", help="仅链接 C++ 头文件")

@@ -2,6 +2,17 @@
 set -euo pipefail
 
 {{- if eq .chezmoi.os "linux" }}
+if (( EUID == 0 )); then
+  echo 'Run chezmoi as the intended ordinary user, without sudo.' >&2
+  exit 1
+fi
+if [[ ! -f /etc/arch-release ]]; then
+  echo "==> 跳过：装包脚本仅支持 Arch / CachyOS"
+  exit 0
+fi
+
+# 用户配置和第三方仓库由 chezmoi 阶段统一管理。
+sudo sed -i 's/^#Color$/Color/' /etc/pacman.conf
 
 # ---------- 仓库：不存在才追加到 /etc/pacman.conf ----------
 add_repo() {
@@ -31,7 +42,7 @@ ensure_key() {
     sudo pacman-key --recv-keys "$fp" --keyserver hkps://keyserver.ubuntu.com
   fi
   echo "==> 本地签名 key ${short}"
-  sudo pacman-key --lsign-key "$fp" >/dev/null || echo "⚠ 本地签名 ${short} 失败"
+  sudo pacman-key --lsign-key "$fp" >/dev/null
 }
 
 add_repo archlinuxcn \
@@ -42,6 +53,8 @@ add_repo archlinuxcn \
 add_repo shorin-arch \
   'https://repo.shorin.xyz/archlinux/$arch'
 
+# 官方容器镜像可能只有公钥环，先创建本地签名密钥（可重复执行）。
+sudo pacman-key --init
 ensure_key 4B1DE545A801D4549BFD3FEF90CB3D62C13D4796  # farseerfc — archlinuxcn
 ensure_key 8ED9ABE61CDBAABAC4B6A694C9218E60C13B4BA8  # shorinkiwata — shorin-arch
 
@@ -98,12 +111,25 @@ paru -S --needed --noconfirm "${aur_pkgs[@]}"
 
 {{ range .packages.arch.system_services }}
 echo "==> 启用系统服务 {{ . }}"
-sudo systemctl enable --now {{ . }} || echo "⚠ 无法启用 {{ . }}"
+if [[ -d /run/systemd/system ]]; then
+  sudo systemctl enable --now {{ . }}
+else
+  sudo systemctl enable {{ . }}
+fi
 {{- end }}
 
 {{ range .packages.arch.user_services }}
 echo "==> 启用用户服务 {{ . }}"
-systemctl --user enable --now {{ . }} || echo "⚠ 无法启用 {{ . }}"
+user_runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+if [[ ! -O $user_runtime ]]; then
+  user_runtime=/run/user/$(id -u)
+fi
+if [[ -S $user_runtime/bus ]]; then
+  XDG_RUNTIME_DIR="$user_runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_runtime/bus" systemctl --user enable --now {{ . }}
+else
+  systemctl --user --no-reload enable {{ . }}
+  echo "==> No user bus; {{ . }} will start at next login"
+fi
 {{- end }}
 
 {{ range .packages.arch.user_groups }}
