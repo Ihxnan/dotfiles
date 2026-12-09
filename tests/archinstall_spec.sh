@@ -21,6 +21,38 @@ require_uefi "$test_dir/efi"
 reject require_uefi "$test_dir/missing"
 printf 'PASS: BIOS boot is rejected\n'
 
+# Model NSS users and groups without depending on the test host account list.
+getent() {
+    [[ ${test_getent_failure:-0} == 0 ]] || return 1
+    case "$1:$2" in
+        passwd:daemon|passwd:ftp|passwd:systemd-network|group:wheel|group:audio)
+            printf 'existing entry\n'; return 0 ;;
+        *) return 2 ;;
+    esac
+}
+validate_install_username testuser
+for username in root nobody daemon ftp systemd-network wheel audio -invalid 'has space'; do
+    reject validate_install_username "$username"
+done
+test_getent_failure=1 reject validate_install_username testuser
+username_line=$(awk '/^validate_install_username "\$USERNAME"/ { print NR }' "$repo_dir/archinstall.sh")
+first_format_line=$(awk '/^[[:space:]]*(mkfs\.|sgdisk[[:space:]])/ { print NR; exit }' "$repo_dir/archinstall.sh")
+[[ -n $username_line && $username_line -lt $first_format_line ]] || fail 'Username check must precede formatting.'
+unset -f getent
+printf 'PASS: user and group collisions and NSS errors are rejected before formatting\n'
+
+# Run only the table-clearing command against a stub, never a real disk.
+sgdisk() {
+    [[ $# == 2 && $1 == --zap-all && $2 == /dev/testdisk ]] ||
+        fail 'Fresh installation must clear both GPT and MBR.'
+    touch "$test_dir/tables-cleared"
+}
+DISK=/dev/testdisk
+eval "$(awk '/^[[:space:]]*sgdisk --zap/ { print }' "$repo_dir/archinstall.sh")"
+[[ -f $test_dir/tables-cleared ]] || fail 'No partition table clearing command found.'
+unset -f sgdisk
+printf 'PASS: fresh installation clears GPT and MBR before partition creation\n'
+
 # Fake device metadata; no real block devices are opened or modified.
 readlink() {
     case ${*: -1} in

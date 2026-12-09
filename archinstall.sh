@@ -11,6 +11,22 @@ require_uefi() {
     [[ -d ${1:-/sys/firmware/efi} ]] || die 'Boot the Arch ISO in UEFI mode before installing.'
 }
 
+validate_install_username() {
+    local username=$1 database status
+    [[ $username =~ ^[a-z_][a-z0-9_-]{0,31}$ && $username != root && $username != nobody ]] ||
+        die 'Invalid or reserved username.'
+    # Arch ISO already contains the base system accounts. Reject both existing
+    # users and groups before formatting: useradd creates a matching user group.
+    for database in passwd group; do
+        if getent "$database" "$username" >/dev/null; then
+            die "Username $username conflicts with an existing $database entry."
+        else
+            status=$?
+            [[ $status == 2 ]] || die "Cannot inspect the $database database for $username."
+        fi
+    done
+}
+
 require_empty_install_target() {
     local target=${1%/} mounted mounts
     mounts=$(findmnt --raw --noheadings --output TARGET) || die 'Cannot inspect mounted filesystems.'
@@ -236,7 +252,7 @@ while [[ -z ${USERNAME_INPUT:-} ]]; do
     fi
 done
 USERNAME="$USERNAME_INPUT"
-[[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ && $USERNAME != root && $USERNAME != nobody ]] || die 'Invalid or reserved username.'
+validate_install_username "$USERNAME"
 
 while [[ -z ${PASSWORD_INPUT:-} ]]; do
     echo -n -e "Password (${BOLD}required${NC}): "
@@ -419,7 +435,7 @@ else
     echo -e "${BLUE}=== Partitioning $DISK ===${NC}"
 
     echo -e "${YELLOW}Clearing disk partition table...${NC}"
-    sgdisk --zap "$DISK"
+    sgdisk --zap-all "$DISK"
 
     echo -e "${YELLOW}Waiting for kernel to reread partition table...${NC}"
     sleep 2
