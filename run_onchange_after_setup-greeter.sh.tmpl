@@ -11,7 +11,9 @@ set -euo pipefail
 # Optional isolated root is used only by regression tests.
 root_dir=${1:-/}
 root_dir=${root_dir%/}
-systemd-sysusers --root="${root_dir:-/}" /usr/lib/sysusers.d/dms-greeter.conf
+[[ -f $root_dir/usr/lib/sysusers.d/greetd.conf ]]
+[[ -f $root_dir/usr/lib/tmpfiles.d/dms-greeter.conf ]]
+systemd-sysusers --root="${root_dir:-/}" /usr/lib/sysusers.d/greetd.conf
 systemd-tmpfiles --root="${root_dir:-/}" --create /usr/lib/tmpfiles.d/dms-greeter.conf
 config="$root_dir/etc/greetd/config.toml"
 mkdir -p -- "$(dirname -- "$config")"
@@ -26,7 +28,24 @@ vt = 1
 user = "greeter"
 command = "/usr/bin/dms-greeter --command niri"
 CONFIG
-if ! cmp -s -- "$staging" "$config"; then
+# Preserve settings written by dms-greeter sync, including its compositor flags.
+if [[ -f $config ]] && python3 - "$config" <<'CHECK_CONFIG'
+import shlex
+import sys
+import tomllib
+from pathlib import Path
+try:
+    with open(sys.argv[1], "rb") as config:
+        session = tomllib.load(config).get("default_session", {})
+    command = shlex.split(session.get("command", ""))
+except (ValueError, TypeError):
+    raise SystemExit(1)
+raise SystemExit(0 if session.get("user") == "greeter" and command
+                 and Path(command[0]).name == "dms-greeter" else 1)
+CHECK_CONFIG
+then
+  echo "==> Existing Dux Greeter configuration preserved"
+elif ! cmp -s -- "$staging" "$config"; then
   if [[ -e $config && ! -e $config.pre-chezmoi ]]; then
     cp -p -- "$config" "$config.pre-chezmoi"
   fi

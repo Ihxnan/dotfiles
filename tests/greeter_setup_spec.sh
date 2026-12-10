@@ -8,6 +8,8 @@ awk '/^sudo bash -s / { capture=1; next } capture && /^GREETER_SETUP$/ { exit } 
   "$repo_dir/run_onchange_after_setup-greeter.sh.tmpl" > "$test_dir/setup.sh"
 bash -n "$test_dir/setup.sh"
 mkdir -p "$test_dir/bin" "$test_dir/root/etc/greetd" "$test_dir/root/etc/systemd/system"
+mkdir -p "$test_dir/root/usr/lib/sysusers.d" "$test_dir/root/usr/lib/tmpfiles.d"
+touch "$test_dir/root/usr/lib/sysusers.d/greetd.conf" "$test_dir/root/usr/lib/tmpfiles.d/dms-greeter.conf"
 export GREETER_LOG="$test_dir/commands.log"
 for command in systemctl systemd-sysusers systemd-tmpfiles; do
   cat > "$test_dir/bin/$command" <<'MOCK'
@@ -35,3 +37,10 @@ if GREETER_FAIL=systemd-sysusers bash "$test_dir/setup.sh" "$test_dir/root"; the
 fi
 ! grep -q systemctl "$GREETER_LOG"
 echo "PASS: greeter configuration, backup, repeat setup, deferred activation and failure propagation"
+
+cp "$test_dir/root/etc/greetd/config.toml" "$test_dir/preserved"
+bash "$test_dir/setup.sh" "$test_dir/root"
+cmp "$test_dir/preserved" "$test_dir/root/etc/greetd/config.toml"
+rm "$test_dir/root/usr/lib/sysusers.d/greetd.conf"
+if bash "$test_dir/setup.sh" "$test_dir/root"; then exit 1; fi
+echo "PASS: existing Dux config preserved; missing package file rejected"
