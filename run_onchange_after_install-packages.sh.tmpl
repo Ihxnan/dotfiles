@@ -61,8 +61,23 @@ ensure_key 8ED9ABE61CDBAABAC4B6A694C9218E60C13B4BA8  # shorinkiwata — shorin-a
 echo "==> 同步仓库数据库"
 sudo pacman -Syu --noconfirm
 
+# The full upgrade above handles installed packages. Explicit -S targets can
+# downgrade newer local/AUR builds, even with --needed; only add missing ones.
+install_missing_packages() {
+  local package
+  local -a missing=()
+  for package in "$@"; do
+    if ! pacman -Qq "$package" >/dev/null 2>&1; then
+      missing+=("$package")
+    fi
+  done
+  if (( ${#missing[@]} )); then
+    sudo pacman -S --needed --noconfirm "${missing[@]}"
+  fi
+}
+
 echo "==> archlinuxcn keyring"
-sudo pacman -S --needed --noconfirm archlinuxcn-keyring
+install_missing_packages archlinuxcn-keyring
 
 {{ if .packages.arch.archlinuxcn }}
 echo "==> archlinuxcn repo"
@@ -71,7 +86,7 @@ archlinuxcn_pkgs=(
   {{ . | shellQuote }}
 {{- end }}
 )
-sudo pacman -S --needed --noconfirm "${archlinuxcn_pkgs[@]}"
+install_missing_packages "${archlinuxcn_pkgs[@]}"
 {{- end }}
 
 {{ if .packages.arch.shorin }}
@@ -81,7 +96,7 @@ shorin_pkgs=(
   {{ . | shellQuote }}
 {{- end }}
 )
-sudo pacman -S --needed --noconfirm "${shorin_pkgs[@]}"
+install_missing_packages "${shorin_pkgs[@]}"
 {{- end }}
 
 echo "==> pacman"
@@ -90,11 +105,11 @@ pacman_pkgs=(
   {{ . | shellQuote }}
 {{- end }}
 )
-sudo pacman -S --needed --noconfirm "${pacman_pkgs[@]}"
+install_missing_packages "${pacman_pkgs[@]}"
 
 {{ if .packages.arch.aur }}
 echo "==> AUR"
-sudo pacman -S --needed --noconfirm base-devel
+install_missing_packages base-devel
 if ! command -v paru >/dev/null 2>&1; then
   tmp="$(mktemp -d)"
   git clone --depth=1 https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
