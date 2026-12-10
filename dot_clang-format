@@ -524,6 +524,42 @@ LambdaBodyIndentation: Signature
 #   void g() {}
 AllowShortFunctionsOnASingleLine: Empty
 
+# ==================== InsertBraces ====================
+# true：为 if/else、for、while、do 的语句体自动添加大括号；false：不自动添加。
+# 宏定义内部及需要包围预处理指令的情况不会添加；复杂代码仍需检查语义。
+# 样例 InsertBraces: false
+#   void f() {
+#       if (a)
+#           work();
+#       else
+#           stop();
+#       while (b)
+#           work();
+#       for (int i = 0; i < 3; ++i)
+#           work();
+#       do
+#           work();
+#       while (c);
+#   }
+# 样例 InsertBraces: true
+#   void f() {
+#       if (a) {
+#           work();
+#       } else {
+#           stop();
+#       }
+#       while (b) {
+#           work();
+#       }
+#       for (int i = 0; i < 3; ++i) {
+#           work();
+#       }
+#       do {
+#           work();
+#       } while (c);
+#   }
+InsertBraces: true
+
 # ==================== AllowShortIfStatementsOnASingleLine ====================
 # WithoutElse 仅无 else；OnlyFirstIf 也可压缩首个 if；AllIfsAndElse 包括 else if 和 else。
 # 样例 AllowShortIfStatementsOnASingleLine: "Never"
@@ -714,7 +750,7 @@ AlignAfterOpenBracket: true
 #            fourthArgument);
 #   }
 PackArguments:
-    BinPack: BinPack
+    BinPack: OnePerLine
 
 # ==================== PackParameters ====================
 # BinPack 尽量同行；OnePerLine 放不下才每行一个；AlwaysOnePerLine 无条件每行一个（仅形参）；UseBreakAfter 超过 BreakAfter 指定数量时每行一个。BreakAfter 是非负整数，只在 UseBreakAfter 下生效；样例取 2。
@@ -736,7 +772,7 @@ PackArguments:
 #                 int secondArgument,
 #                 int thirdArgument);
 PackParameters:
-    BinPack: BinPack
+    BinPack: OnePerLine
 
 # ==================== BreakBeforeBinaryOperators ====================
 # None 运算符留行尾；NonAssignment 非赋值运算符移行首；All 包括赋值。
@@ -762,7 +798,7 @@ PackParameters:
 #             + secondLongOperand
 #             + thirdLongOperand;
 #   }
-BreakBeforeBinaryOperators: None
+BreakBeforeBinaryOperators: NonAssignment
 
 # ==================== BreakBeforeTernaryOperators ====================
 # false 留行尾；true 放行首。
@@ -1201,3 +1237,8 @@ IncludeCategories:
     Priority: 10
     SortPriority: 0
     CaseSensitive: false
+
+# false：参数放不下一行时逐个换行，避免只在左圆括号后换行后又挤成一行。
+# 与 PackParameters/PackArguments 的 OnePerLine 配合使用。
+AllowAllParametersOfDeclarationOnNextLine: false
+AllowAllArgumentsOnNextLine: false
