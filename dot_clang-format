@@ -1,98 +1,1203 @@
-# ==================================================
-# clang-format 配置文件
-# 基础风格: Microsoft (Allman 括号换行)
-# 定制: Lambda 表达式采用 Google 风格（不换行）
-# ==================================================
+# 常用 C/C++ 格式选项；以本机 clang-format 23.1.5 验证。
+# 未显式设置的选项继承 Google；下方配置值保持原样。
+# 可选值按 23.1.5 的有效写法列出；布尔值均为 true/false。
+# 整数、字符串、列表没有有限的全部取值，注明范围并展示代表值。
+# 样例由 clang-format 实际生成；每项以当前配置为基准，仅修改标出的选项。
+# 样例标注“辅助设置”时还调整这些选项，以显露效果；相同输出表示该输入下效果相同。
+# <TAB> 表示制表符；空白注释行表示输出中的空行。
+# 不写 Language，根据文件扩展名识别；样例按 C++ 处理。
+# 查看完整配置：clang-format --style=file:dot_clang-format --dump-config
+# 官方参考：https://clang.llvm.org/docs/ClangFormatStyleOptions.html
 
-# 以 Microsoft 风格为基础模板，后续覆盖定制
-BasedOnStyle: Microsoft
+# ==================== BasedOnStyle ====================
+# 另支持 InheritParentConfig 和 InheritParentConfig=<目录>：继承父目录或指定目录配置；结果由该文件决定，不能给出固定排版。样例单独使用各预设，避免当前显式选项掩盖差别。
+# 样例 BasedOnStyle: "LLVM"
+#   void f() {
+#     if (ok) {
+#       work();
+#     }
+#   }
+# 样例 BasedOnStyle: "Google"
+#   void f() {
+#     if (ok) {
+#       work();
+#     }
+#   }
+# 样例 BasedOnStyle: "Chromium"
+#   void f() {
+#     if (ok) {
+#       work();
+#     }
+#   }
+# 样例 BasedOnStyle: "Mozilla"
+#   void
+#   f()
+#   {
+#     if (ok) {
+#       work();
+#     }
+#   }
+# 样例 BasedOnStyle: "WebKit"
+#   void f()
+#   {
+#       if (ok) {
+#           work();
+#       }
+#   }
+# 样例 BasedOnStyle: "Microsoft"
+#   void f()
+#   {
+#       if (ok)
+#       {
+#           work();
+#       }
+#   }
+# 样例 BasedOnStyle: "GNU"
+#   void
+#   f ()
+#   {
+#     if (ok)
+#       {
+#         work ();
+#       }
+#   }
+BasedOnStyle: Google
 
-# 大括号换行策略: Custom = 自定义细粒度控制
-# 配合下方的 BraceWrapping 子选项，可为不同结构分别指定是否换行
-BreakBeforeBraces: Custom
+# ==================== IndentWidth ====================
+# 非负整数，表示每层缩进列数；本机 23.1.5 对此样例设 0 会 SIGFPE，因此示例使用正整数。
+# 样例 IndentWidth: 2
+#   void f() {
+#     work();
+#   }
+# 样例 IndentWidth: 4
+#   void f() {
+#       work();
+#   }
+# 样例 IndentWidth: 8
+#   void f() {
+#           work();
+#   }
+IndentWidth: 4
 
-# ========== 大括号换行行为 (BraceWrapping) ==========
-# true  = 该结构的大括号前换行（Allman 风格）
-# false = 不换行，跟在语句末尾（Google / Attach 风格）
-BraceWrapping:
-    # switch-case 标签后的大括号是否换行
-    AfterCaseLabel: true
+# ==================== UseTab ====================
+# Never 只用空格；ForIndentation 仅层级缩进用 Tab；ForContinuationAndIndentation 所有行首空白尽量用 Tab；AlignWithSpaces 缩进和续行用 Tab、对齐用空格；Always 连行内对齐也尽量用 Tab。样例中 <TAB> 表示真实制表符。
+# 辅助设置：{"ColumnLimit": 40, "IndentWidth": 8}
+# 样例 UseTab: "Never"
+#   void f() {
+#           longFunction(firstArgument,
+#                        secondArgument,
+#                        thirdArgument);
+#   }
+# 样例 UseTab: "ForIndentation"
+#   void f() {
+#   <TAB>longFunction(firstArgument,
+#   <TAB>             secondArgument,
+#   <TAB>             thirdArgument);
+#   }
+# 样例 UseTab: "ForContinuationAndIndentation"
+#   void f() {
+#   <TAB>longFunction(firstArgument,
+#   <TAB><TAB>     secondArgument,
+#   <TAB><TAB>     thirdArgument);
+#   }
+# 样例 UseTab: "AlignWithSpaces"
+#   void f() {
+#   <TAB>longFunction(firstArgument,
+#   <TAB>             secondArgument,
+#   <TAB>             thirdArgument);
+#   }
+# 样例 UseTab: "Always"
+#   void f() {
+#   <TAB>longFunction(firstArgument,
+#   <TAB><TAB>     secondArgument,
+#   <TAB><TAB>     thirdArgument);
+#   }
+UseTab: Never
 
-    # class 定义的大括号是否换行
-    AfterClass: false
+# ==================== TabWidth ====================
+# 正整数，Tab 的列宽；只在处理 Tab 时有可见差别。
+# 辅助设置：{"UseTab": "Always", "IndentWidth": 8}
+# 样例 TabWidth: 4
+#   void f() {
+#   <TAB><TAB>work();
+#   }
+# 样例 TabWidth: 8
+#   void f() {
+#   <TAB>work();
+#   }
+TabWidth: 8
 
-    # if/for/while/switch 等控制语句后的大括号是否换行
-    # Always = 总是换行; true/false 也可用
-    AfterControlStatement: Always
+# ==================== ContinuationIndentWidth ====================
+# 非负整数，续行缩进列数。
+# 辅助设置：{"ColumnLimit": 40, "AlignAfterOpenBracket": false}
+# 样例 ContinuationIndentWidth: 2
+#   void f() {
+#       someLongFunction(firstArgument,
+#         secondArgument, thirdArgument);
+#   }
+# 样例 ContinuationIndentWidth: 4
+#   void f() {
+#       someLongFunction(firstArgument,
+#           secondArgument, thirdArgument);
+#   }
+# 样例 ContinuationIndentWidth: 8
+#   void f() {
+#       someLongFunction(firstArgument,
+#               secondArgument,
+#               thirdArgument);
+#   }
+ContinuationIndentWidth: 4
 
-    # enum 定义的大括号是否换行
-    AfterEnum: true
+# ==================== ColumnLimit ====================
+# 非负整数；0 不按列宽限制折行，但不保证把现有换行合并。
+# 样例 ColumnLimit: 0
+#   void f() {
+#       someLongFunction(firstArgument, secondArgument, thirdArgument);
+#   }
+# 样例 ColumnLimit: 40
+#   void f() {
+#       someLongFunction(firstArgument,
+#                        secondArgument,
+#                        thirdArgument);
+#   }
+# 样例 ColumnLimit: 80
+#   void f() {
+#       someLongFunction(firstArgument, secondArgument, thirdArgument);
+#   }
+ColumnLimit: 80
 
-    # 函数定义/声明的大括号是否换行（保持 Allman，true = 换行）
-    AfterFunction: true
+# ==================== NamespaceIndentation ====================
+# None 不缩进；Inner 只缩进嵌套 namespace；All 全部缩进。
+# 样例 NamespaceIndentation: "None"
+#   namespace A {
+#   namespace B {
+#   int value;
+#   }
+#   }  // namespace A
+# 样例 NamespaceIndentation: "Inner"
+#   namespace A {
+#   namespace B {
+#       int value;
+#   }
+#   }  // namespace A
+# 样例 NamespaceIndentation: "All"
+#   namespace A {
+#       namespace B {
+#           int value;
+#       }
+#   }  // namespace A
+NamespaceIndentation: None
 
-    # namespace 的大括号是否换行
-    AfterNamespace: true
+# ==================== IndentAccessModifiers ====================
+# true 把访问标签作为独立层级；此时忽略 AccessModifierOffset。
+# 样例 IndentAccessModifiers: false
+#   class C {
+#     public:
+#       void f();
+#
+#     private:
+#       int x;
+#   };
+# 样例 IndentAccessModifiers: true
+#   class C {
+#       public:
+#           void f();
+#
+#       private:
+#           int x;
+#   };
+IndentAccessModifiers: false
 
-    # Objective-C 声明的大括号是否换行
-    AfterObjCDeclaration: true
+# ==================== AccessModifierOffset ====================
+# 有符号整数，相对成员的偏移；负数向左。当前成员缩进 4、偏移 -2，因此标签缩进 2 格。
+# 样例 AccessModifierOffset: -4
+#   class C {
+#   public:
+#       int x;
+#   };
+# 样例 AccessModifierOffset: -2
+#   class C {
+#     public:
+#       int x;
+#   };
+# 样例 AccessModifierOffset: 0
+#   class C {
+#       public:
+#       int x;
+#   };
+# 样例 AccessModifierOffset: 2
+#   class C {
+#         public:
+#       int x;
+#   };
+AccessModifierOffset: -2
 
-    # struct 定义的大括号是否换行
-    AfterStruct: false
+# ==================== IndentCaseLabels ====================
+# 样例 IndentCaseLabels: false
+#   void f() {
+#       switch (x) {
+#       case 1:
+#           work();
+#           break;
+#       default:
+#           break;
+#       }
+#   }
+# 样例 IndentCaseLabels: true
+#   void f() {
+#       switch (x) {
+#           case 1:
+#               work();
+#               break;
+#           default:
+#               break;
+#       }
+#   }
+IndentCaseLabels: true
 
-    # union 定义的大括号是否换行
-    AfterUnion: true
+# ==================== IndentPPDirectives ====================
+# None 不缩进；AfterHash 在 # 后缩进；BeforeHash 在 # 前缩进。
+# 样例 IndentPPDirectives: "None"
+#   #if A
+#   #if B
+#   #define X 1
+#   #endif
+#   #endif
+# 样例 IndentPPDirectives: "AfterHash"
+#   #if A
+#   #    if B
+#   #        define X 1
+#   #    endif
+#   #endif
+# 样例 IndentPPDirectives: "BeforeHash"
+#   #if A
+#       #if B
+#           #define X 1
+#       #endif
+#   #endif
+IndentPPDirectives: BeforeHash
 
-    # extern "C" 块的大括号是否换行
-    AfterExternBlock: true
+# ==================== BreakBeforeBraces ====================
+# Attach 同行；Linux 换函数/namespace/类；Mozilla 换枚举/函数/记录；Stroustrup 换函数/else/catch；Allman 全换；Whitesmiths 括号和内容一起缩进；GNU 控制块括号额外缩进；WebKit 只换函数；Custom 按 BraceWrapping。Custom 样例使用当前继承的 BraceWrapping。
+# 样例 BreakBeforeBraces: "Attach"
+#   namespace N {
+#   enum E { A, B };
+#   class C {
+#       int x;
+#   };
+#   void f() {
+#       if (ok) {
+#           work();
+#       } else {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "Linux"
+#   namespace N
+#   {
+#   enum E { A, B };
+#   class C
+#   {
+#       int x;
+#   };
+#   void f()
+#   {
+#       if (ok) {
+#           work();
+#       } else {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "Mozilla"
+#   namespace N {
+#   enum E
+#   {
+#       A,
+#       B
+#   };
+#   class C
+#   {
+#       int x;
+#   };
+#   void f()
+#   {
+#       if (ok) {
+#           work();
+#       } else {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "Stroustrup"
+#   namespace N {
+#   enum E { A, B };
+#   class C {
+#       int x;
+#   };
+#   void f()
+#   {
+#       if (ok) {
+#           work();
+#       }
+#       else {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "Allman"
+#   namespace N
+#   {
+#   enum E
+#   {
+#       A,
+#       B
+#   };
+#   class C
+#   {
+#       int x;
+#   };
+#   void f()
+#   {
+#       if (ok)
+#       {
+#           work();
+#       }
+#       else
+#       {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "Whitesmiths"
+#   namespace N
+#       {
+#   enum E
+#       {
+#       A,
+#       B
+#       };
+#   class C
+#       {
+#       int x;
+#       };
+#   void f()
+#       {
+#       if (ok)
+#           {
+#           work();
+#           }
+#       else
+#           {
+#           stop();
+#           }
+#       }
+#       }  // namespace N
+# 样例 BreakBeforeBraces: "GNU"
+#   namespace N
+#   {
+#   enum E
+#   {
+#       A,
+#       B
+#   };
+#   class C
+#   {
+#       int x;
+#   };
+#   void f()
+#   {
+#       if (ok)
+#           {
+#               work();
+#           }
+#       else
+#           {
+#               stop();
+#           }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "WebKit"
+#   namespace N {
+#   enum E { A, B };
+#   class C {
+#       int x;
+#   };
+#   void f()
+#   {
+#       if (ok) {
+#           work();
+#       } else {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+# 样例 BreakBeforeBraces: "Custom"
+#   namespace N {
+#   enum E { A, B };
+#   class C {
+#       int x;
+#   };
+#   void f() {
+#       if (ok) {
+#           work();
+#       } else {
+#           stop();
+#       }
+#   }
+#   }  // namespace N
+BreakBeforeBraces: Attach
 
-    # catch 前的大括号是否换行
-    BeforeCatch: true
-
-    # else 前的大括号是否换行
-    BeforeElse: true
-
-    # ★ Lambda 表达式的大括号是否换行 ★
-    # false = 不换行，直接跟在捕获列表/参数后面 — Google 风格
-    # 这是本配置的核心定制点
-    BeforeLambdaBody: false
-
-    # do-while 中 while 前的大括号是否换行
-    BeforeWhile: false
-
-    # 空函数体是否合并为一行（false = 即使空也拆为两行）
-    SplitEmptyFunction: true
-
-    # 空 struct/class/union 体是否合并为一行
-    SplitEmptyRecord: false
-
-    # 空 namespace 体是否合并为一行
-    SplitEmptyNamespace: false
-
-# Lambda 体缩进方式
-# Signature  = 相对捕获列表 `[]` 的列位置缩进（更紧凑，Google 风格）
-# OuterScope = 相对外层作用域缩进（与函数体内的其他语句对齐）
+# ==================== LambdaBodyIndentation ====================
+# Signature 相对签名；OuterScope 相对外层作用域。
+# 辅助设置：{"ColumnLimit": 40}
+# 样例 LambdaBodyIndentation: "Signature"
+#   void f() {
+#       someLongFunction(firstArgument,
+#                        [](int x) {
+#                            work(x);
+#                            return x;
+#                        });
+#   }
+# 样例 LambdaBodyIndentation: "OuterScope"
+#   void f() {
+#       someLongFunction(firstArgument,
+#                        [](int x) {
+#           work(x);
+#           return x;
+#       });
+#   }
 LambdaBodyIndentation: Signature
 
-# ========== 头文件排序 ==========
+# ==================== AllowShortFunctionsOnASingleLine ====================
+# None 全展开；InlineOnly 仅类内；Empty 仅空函数；Inline 类内及类外空函数；All 全部短函数。也支持映射 {Empty: true/false, Inline: true/false, Other: true/false}，分别控制类外空函数、类内函数和其他函数。
+# 样例 AllowShortFunctionsOnASingleLine: "None"
+#   class C {
+#       void f() {
+#           work();
+#       }
+#       void g() {
+#       }
+#   };
+#   void f() {
+#       work();
+#   }
+#   void g() {
+#   }
+# 样例 AllowShortFunctionsOnASingleLine: "InlineOnly"
+#   class C {
+#       void f() { work(); }
+#       void g() {}
+#   };
+#   void f() {
+#       work();
+#   }
+#   void g() {
+#   }
+# 样例 AllowShortFunctionsOnASingleLine: "Empty"
+#   class C {
+#       void f() {
+#           work();
+#       }
+#       void g() {}
+#   };
+#   void f() {
+#       work();
+#   }
+#   void g() {}
+# 样例 AllowShortFunctionsOnASingleLine: "Inline"
+#   class C {
+#       void f() { work(); }
+#       void g() {}
+#   };
+#   void f() {
+#       work();
+#   }
+#   void g() {}
+# 样例 AllowShortFunctionsOnASingleLine: "All"
+#   class C {
+#       void f() { work(); }
+#       void g() {}
+#   };
+#   void f() { work(); }
+#   void g() {}
+AllowShortFunctionsOnASingleLine: Empty
 
-# 是否对 #include 排序
-SortIncludes: true
+# ==================== AllowShortIfStatementsOnASingleLine ====================
+# WithoutElse 仅无 else；OnlyFirstIf 也可压缩首个 if；AllIfsAndElse 包括 else if 和 else。
+# 样例 AllowShortIfStatementsOnASingleLine: "Never"
+#   void f() {
+#       if (a)
+#           return;
+#       if (b)
+#           return;
+#       else if (c)
+#           return;
+#       else
+#           return;
+#   }
+# 样例 AllowShortIfStatementsOnASingleLine: "WithoutElse"
+#   void f() {
+#       if (a) return;
+#       if (b)
+#           return;
+#       else if (c)
+#           return;
+#       else
+#           return;
+#   }
+# 样例 AllowShortIfStatementsOnASingleLine: "OnlyFirstIf"
+#   void f() {
+#       if (a) return;
+#       if (b) return;
+#       else if (c)
+#           return;
+#       else
+#           return;
+#   }
+# 样例 AllowShortIfStatementsOnASingleLine: "AllIfsAndElse"
+#   void f() {
+#       if (a) return;
+#       if (b) return;
+#       else if (c) return;
+#       else return;
+#   }
+AllowShortIfStatementsOnASingleLine: Never
 
-# Include 块合并策略
-# Merge = 合并同一优先级分组，不同优先级用空行分隔
-IncludeBlocks: Merge
+# ==================== AllowShortBlocksOnASingleLine ====================
+# Never 全展开；Empty 仅空块；Always 所有短块。
+# 辅助设置：{"AllowShortLoopsOnASingleLine": true}
+# 样例 AllowShortBlocksOnASingleLine: "Never"
+#   void f() {
+#       while (a) {
+#       }
+#       while (b) {
+#           work();
+#       }
+#   }
+# 样例 AllowShortBlocksOnASingleLine: "Empty"
+#   void f() {
+#       while (a) {}
+#       while (b) {
+#           work();
+#       }
+#   }
+# 样例 AllowShortBlocksOnASingleLine: "Always"
+#   void f() {
+#       while (a) {}
+#       while (b) { work(); }
+#   }
+AllowShortBlocksOnASingleLine: Never
 
-# 自定义 include 分组优先级（数值越小优先级越高，越先出现）
+# ==================== AllowShortLoopsOnASingleLine ====================
+# 样例 AllowShortLoopsOnASingleLine: false
+#   void f() {
+#       while (ok)
+#           work();
+#       for (int i = 0; i < 3; ++i)
+#           work();
+#   }
+# 样例 AllowShortLoopsOnASingleLine: true
+#   void f() {
+#       while (ok) work();
+#       for (int i = 0; i < 3; ++i) work();
+#   }
+AllowShortLoopsOnASingleLine: false
+
+# ==================== AllowShortCaseLabelsOnASingleLine ====================
+# 样例 AllowShortCaseLabelsOnASingleLine: false
+#   void f() {
+#       switch (x) {
+#           case 1:
+#               work();
+#               break;
+#           case 2:
+#               return;
+#       }
+#   }
+# 样例 AllowShortCaseLabelsOnASingleLine: true
+#   void f() {
+#       switch (x) {
+#           case 1: work(); break;
+#           case 2: return;
+#       }
+#   }
+AllowShortCaseLabelsOnASingleLine: false
+
+# ==================== AllowShortEnumsOnASingleLine ====================
+# 样例 AllowShortEnumsOnASingleLine: false
+#   enum E {
+#       A,
+#       B
+#   };
+# 样例 AllowShortEnumsOnASingleLine: true
+#   enum E { A, B };
+AllowShortEnumsOnASingleLine: true
+
+# ==================== AllowShortLambdasOnASingleLine ====================
+# None 全展开；Empty 仅空 Lambda；Inline 作为调用参数时压缩；All 全部短 Lambda。
+# 样例 AllowShortLambdasOnASingleLine: "None"
+#   auto a = [] {
+#   };
+#   auto b = [] {
+#       return 1;
+#   };
+#   void f() {
+#       call([] {
+#           return 1;
+#       });
+#   }
+# 样例 AllowShortLambdasOnASingleLine: "Empty"
+#   auto a = [] {};
+#   auto b = [] {
+#       return 1;
+#   };
+#   void f() {
+#       call([] {
+#           return 1;
+#       });
+#   }
+# 样例 AllowShortLambdasOnASingleLine: "Inline"
+#   auto a = [] {
+#   };
+#   auto b = [] {
+#       return 1;
+#   };
+#   void f() {
+#       call([] { return 1; });
+#   }
+# 样例 AllowShortLambdasOnASingleLine: "All"
+#   auto a = [] {};
+#   auto b = [] { return 1; };
+#   void f() {
+#       call([] { return 1; });
+#   }
+AllowShortLambdasOnASingleLine: None
+
+# ==================== AlignAfterOpenBracket ====================
+# 23 版本使用布尔值，旧版枚举不在此列。
+# 辅助设置：{"ColumnLimit": 40}
+# 样例 AlignAfterOpenBracket: false
+#   void f() {
+#       longFunction(firstArgument,
+#           secondArgument, thirdArgument);
+#   }
+# 样例 AlignAfterOpenBracket: true
+#   void f() {
+#       longFunction(firstArgument,
+#                    secondArgument,
+#                    thirdArgument);
+#   }
+AlignAfterOpenBracket: true
+
+# ==================== PackArguments ====================
+# BinPack 尽量同行；OnePerLine 放不下才每行一个；AlwaysOnePerLine 无条件每行一个（仅形参）；UseBreakAfter 超过 BreakAfter 指定数量时每行一个。BreakAfter 是非负整数，只在 UseBreakAfter 下生效；样例取 2。
+# 辅助设置：{"ColumnLimit": 50}
+# 样例 PackArguments: {"BinPack": "BinPack"}
+#   void f() {
+#       call(firstArgument, secondArgument,
+#            thirdArgument, fourthArgument);
+#   }
+# 样例 PackArguments: {"BinPack": "OnePerLine"}
+#   void f() {
+#       call(firstArgument,
+#            secondArgument,
+#            thirdArgument,
+#            fourthArgument);
+#   }
+# 样例 PackArguments: {"BinPack": "UseBreakAfter", "BreakAfter": 2}
+#   void f() {
+#       call(firstArgument,
+#            secondArgument,
+#            thirdArgument,
+#            fourthArgument);
+#   }
+PackArguments:
+    BinPack: BinPack
+
+# ==================== PackParameters ====================
+# BinPack 尽量同行；OnePerLine 放不下才每行一个；AlwaysOnePerLine 无条件每行一个（仅形参）；UseBreakAfter 超过 BreakAfter 指定数量时每行一个。BreakAfter 是非负整数，只在 UseBreakAfter 下生效；样例取 2。
+# 辅助设置：{"ColumnLimit": 50}
+# 样例 PackParameters: {"BinPack": "BinPack"}
+#   void function(int firstArgument,
+#                 int secondArgument,
+#                 int thirdArgument);
+# 样例 PackParameters: {"BinPack": "OnePerLine"}
+#   void function(int firstArgument,
+#                 int secondArgument,
+#                 int thirdArgument);
+# 样例 PackParameters: {"BinPack": "AlwaysOnePerLine"}
+#   void function(int firstArgument,
+#                 int secondArgument,
+#                 int thirdArgument);
+# 样例 PackParameters: {"BinPack": "UseBreakAfter", "BreakAfter": 2}
+#   void function(int firstArgument,
+#                 int secondArgument,
+#                 int thirdArgument);
+PackParameters:
+    BinPack: BinPack
+
+# ==================== BreakBeforeBinaryOperators ====================
+# None 运算符留行尾；NonAssignment 非赋值运算符移行首；All 包括赋值。
+# 辅助设置：{"ColumnLimit": 40}
+# 样例 BreakBeforeBinaryOperators: "None"
+#   void f() {
+#       longVariableName =
+#           firstLongOperand +
+#           secondLongOperand +
+#           thirdLongOperand;
+#   }
+# 样例 BreakBeforeBinaryOperators: "NonAssignment"
+#   void f() {
+#       longVariableName =
+#           firstLongOperand
+#           + secondLongOperand
+#           + thirdLongOperand;
+#   }
+# 样例 BreakBeforeBinaryOperators: "All"
+#   void f() {
+#       longVariableName
+#           = firstLongOperand
+#             + secondLongOperand
+#             + thirdLongOperand;
+#   }
+BreakBeforeBinaryOperators: None
+
+# ==================== BreakBeforeTernaryOperators ====================
+# false 留行尾；true 放行首。
+# 辅助设置：{"ColumnLimit": 35}
+# 样例 BreakBeforeTernaryOperators: false
+#   auto value =
+#       longCondition ?
+#           firstLongExpression :
+#           secondLongExpression;
+# 样例 BreakBeforeTernaryOperators: true
+#   auto value =
+#       longCondition
+#           ? firstLongExpression
+#           : secondLongExpression;
+BreakBeforeTernaryOperators: true
+
+# ==================== AlignOperands ====================
+# DontAlign 按续行缩进；Align 对齐操作数/行首运算符；AlignAfterOperator 对齐运算符之后的操作数。
+# 辅助设置：{"ColumnLimit": 40, "BreakBeforeBinaryOperators": "All"}
+# 样例 AlignOperands: "DontAlign"
+#   int value = firstLongOperand
+#       + secondLongOperand
+#       + thirdLongOperand;
+# 样例 AlignOperands: "Align"
+#   int value = firstLongOperand
+#               + secondLongOperand
+#               + thirdLongOperand;
+# 样例 AlignOperands: "AlignAfterOperator"
+#   int value = firstLongOperand
+#             + secondLongOperand
+#             + thirdLongOperand;
+AlignOperands: Align
+
+# ==================== BreakConstructorInitializers ====================
+# BeforeColon 在冒号前及逗号后换；BeforeComma 冒号和逗号前换；AfterColon 冒号和逗号后换；AfterComma 仅逗号后换。
+# 辅助设置：{"PackConstructorInitializers": "Never", "ColumnLimit": 35}
+# 样例 BreakConstructorInitializers: "BeforeColon"
+#   C::C()
+#       : first(1),
+#         second(2),
+#         third(3) {}
+# 样例 BreakConstructorInitializers: "BeforeComma"
+#   C::C()
+#       : first(1)
+#       , second(2)
+#       , third(3) {}
+# 样例 BreakConstructorInitializers: "AfterColon"
+#   C::C() :
+#       first(1),
+#       second(2),
+#       third(3) {}
+# 样例 BreakConstructorInitializers: "AfterComma"
+#   C::C() : first(1),
+#            second(2),
+#            third(3) {}
+BreakConstructorInitializers: AfterColon
+
+# ==================== ConstructorInitializerIndentWidth ====================
+# 非负整数，初始化列表续行缩进。
+# 辅助设置：{"PackConstructorInitializers": "Never"}
+# 样例 ConstructorInitializerIndentWidth: 2
+#   C::C()
+#     : first(1),
+#       second(2) {}
+# 样例 ConstructorInitializerIndentWidth: 4
+#   C::C()
+#       : first(1),
+#         second(2) {}
+# 样例 ConstructorInitializerIndentWidth: 8
+#   C::C()
+#           : first(1),
+#             second(2) {}
+ConstructorInitializerIndentWidth: 4
+
+# ==================== PackConstructorInitializers ====================
+# Never 每项一行；BinPack 尽量装满每行；CurrentLine 当前行放不下则每项一行；NextLine 再尝试整体放下一行；NextLineOnly 从下一行开始尝试整体放置。
+# 辅助设置：{"ColumnLimit": 45}
+# 样例 PackConstructorInitializers: "Never"
+#   LongClass::LongClass()
+#       : first(1),
+#         second(2),
+#         third(3) {}
+# 样例 PackConstructorInitializers: "BinPack"
+#   LongClass::LongClass()
+#       : first(1), second(2), third(3) {}
+# 样例 PackConstructorInitializers: "CurrentLine"
+#   LongClass::LongClass()
+#       : first(1),
+#         second(2),
+#         third(3) {}
+# 样例 PackConstructorInitializers: "NextLine"
+#   LongClass::LongClass()
+#       : first(1), second(2), third(3) {}
+# 样例 PackConstructorInitializers: "NextLineOnly"
+#   LongClass::LongClass()
+#       : first(1), second(2), third(3) {}
+PackConstructorInitializers: NextLine
+
+# ==================== DerivePointerAlignment ====================
+# true 按输入的指针多数写法推断；false 使用 PointerAlignment。
+# 样例 DerivePointerAlignment: false
+#   int* a;
+#   int* b;
+#   int* c;
+#   int* d;
+# 样例 DerivePointerAlignment: true
+#   int *a;
+#   int *b;
+#   int *c;
+#   int *d;
+DerivePointerAlignment: false
+
+# ==================== PointerAlignment ====================
+# 样例 PointerAlignment: "Left"
+#   int* p;
+#   int& r;
+# 样例 PointerAlignment: "Right"
+#   int *p;
+#   int &r;
+# 样例 PointerAlignment: "Middle"
+#   int * p;
+#   int & r;
+PointerAlignment: Left
+
+# ==================== ReferenceAlignment ====================
+# Pointer 跟随 PointerAlignment。
+# 样例 ReferenceAlignment: "Pointer"
+#   int& r = value;
+# 样例 ReferenceAlignment: "Left"
+#   int& r = value;
+# 样例 ReferenceAlignment: "Right"
+#   int &r = value;
+# 样例 ReferenceAlignment: "Middle"
+#   int & r = value;
+ReferenceAlignment: Pointer
+
+# ==================== SpaceBeforeParens ====================
+# ControlStatementsExceptControlMacros 不给控制宏加空格；兼容别名 ControlStatementsExceptForEachMacros。Never 已弃用但仍接受；Custom 使用 SpaceBeforeParensOptions（样例为当前继承值）。
+# 样例 SpaceBeforeParens: "Never"
+#   void f() {
+#       if(ok)
+#           work();
+#       call(x);
+#       empty();
+#       Q_FOREACH(x, items) {
+#           work();
+#       }
+#   }
+# 样例 SpaceBeforeParens: "ControlStatements"
+#   void f() {
+#       if (ok)
+#           work();
+#       call(x);
+#       empty();
+#       Q_FOREACH (x, items) {
+#           work();
+#       }
+#   }
+# 样例 SpaceBeforeParens: "ControlStatementsExceptControlMacros"
+#   void f() {
+#       if (ok)
+#           work();
+#       call(x);
+#       empty();
+#       Q_FOREACH(x, items) {
+#           work();
+#       }
+#   }
+# 样例 SpaceBeforeParens: "NonEmptyParentheses"
+#   void f() {
+#       if (ok)
+#           work();
+#       call (x);
+#       empty();
+#       Q_FOREACH (x, items) {
+#           work();
+#       }
+#   }
+# 样例 SpaceBeforeParens: "Always"
+#   void f () {
+#       if (ok)
+#           work ();
+#       call (x);
+#       empty ();
+#       Q_FOREACH (x, items) {
+#           work ();
+#       }
+#   }
+# 样例 SpaceBeforeParens: "Custom"
+#   void f() {
+#       if (ok)
+#           work();
+#       call(x);
+#       empty();
+#       Q_FOREACH (x, items) {
+#           work();
+#       }
+#   }
+SpaceBeforeParens: ControlStatements
+
+# ==================== SpaceBeforeAssignmentOperators ====================
+# 样例 SpaceBeforeAssignmentOperators: false
+#   void f() {
+#       x= 1;
+#       x+= 2;
+#   }
+# 样例 SpaceBeforeAssignmentOperators: true
+#   void f() {
+#       x = 1;
+#       x += 2;
+#   }
+SpaceBeforeAssignmentOperators: true
+
+# ==================== SpacesInParens ====================
+# Custom 使用 SpacesInParensOptions；样例额外设置 InConditionalStatements 和 Other 为 true。
+# 样例 SpacesInParens: "Never"
+#   void f() {
+#       if (ok)
+#           call(x);
+#   }
+# 样例 SpacesInParens: "Custom"
+#   void f() {
+#       if ( ok )
+#           call( x );
+#   }
+SpacesInParens: Never
+
+# ==================== SpacesInAngles ====================
+# Leave 保留输入已有的一格空格；Cpp03 等规则也可能影响结果。
+# 样例 SpacesInAngles: "Never"
+#   vector<int> a;
+#   vector<int> b;
+# 样例 SpacesInAngles: "Always"
+#   vector< int > a;
+#   vector< int > b;
+# 样例 SpacesInAngles: "Leave"
+#   vector<int> a;
+#   vector< int > b;
+SpacesInAngles: Never
+
+# ==================== SpaceBeforeCpp11BracedList ====================
+# 样例 SpaceBeforeCpp11BracedList: false
+#   auto x = Type{value};
+# 样例 SpaceBeforeCpp11BracedList: true
+#   auto x = Type {value};
+SpaceBeforeCpp11BracedList: false
+
+# ==================== AlignTrailingComments ====================
+# Kind: Leave 保留原间距；Always 对齐；Never 不对齐但仍格式化。OverEmptyLines 是非负整数，0 不跨空行，1 可跨一个空行（还受 MaxEmptyLinesToKeep 限制）。当前未显式配置的 AlignPPAndNotPP 可用 true/false，控制预处理指令与普通代码间的注释对齐。
+# 样例 AlignTrailingComments: {"Kind": "Leave", "OverEmptyLines": 0}
+#   int a;     // first
+#   int longer; // second
+#
+#   int x; // third
+# 样例 AlignTrailingComments: {"Kind": "Always", "OverEmptyLines": 0}
+#   int a;       // first
+#   int longer;  // second
+#
+#   int x;  // third
+# 样例 AlignTrailingComments: {"Kind": "Never", "OverEmptyLines": 0}
+#   int a;  // first
+#   int longer;  // second
+#
+#   int x;  // third
+# 补充样例 AlignTrailingComments: {"Kind": "Always", "OverEmptyLines": 0}
+#   int a;  // first
+#
+#   int longer;  // second
+# 补充样例 AlignTrailingComments: {"Kind": "Always", "OverEmptyLines": 1}
+#   int a;       // first
+#
+#   int longer;  // second
+AlignTrailingComments:
+    Kind: Always
+    OverEmptyLines: 0
+
+# ==================== SpacesBeforeTrailingComments ====================
+# 非负整数，代码和尾注之间的最小空格数。
+# 辅助设置：{"AlignTrailingComments": {"Kind": "Never"}}
+# 样例 SpacesBeforeTrailingComments: 0
+#   int x;// comment
+# 样例 SpacesBeforeTrailingComments: 1
+#   int x; // comment
+# 样例 SpacesBeforeTrailingComments: 2
+#   int x;  // comment
+# 样例 SpacesBeforeTrailingComments: 4
+#   int x;    // comment
+SpacesBeforeTrailingComments: 2
+
+# ==================== ReflowComments ====================
+# Never 保留；IndentOnly 只调缩进；Always 同时按行宽重排。
+# 辅助设置：{"ColumnLimit": 45}
+# 样例 ReflowComments: "Never"
+#   void f() {
+#       // This is a long comment with several words that should demonstrate wrapping and indentation.
+#       work();
+#   }
+# 样例 ReflowComments: "IndentOnly"
+#   void f() {
+#       // This is a long comment with several words that should demonstrate wrapping and indentation.
+#       work();
+#   }
+# 样例 ReflowComments: "Always"
+#   void f() {
+#       // This is a long comment with several
+#       // words that should demonstrate wrapping
+#       // and indentation.
+#       work();
+#   }
+ReflowComments: Always
+
+# ==================== MaxEmptyLinesToKeep ====================
+# 非负整数，保留的连续空行上限。
+# 样例 MaxEmptyLinesToKeep: 0
+#   int a;
+#   int b;
+# 样例 MaxEmptyLinesToKeep: 1
+#   int a;
+#
+#   int b;
+# 样例 MaxEmptyLinesToKeep: 2
+#   int a;
+#
+#
+#   int b;
+MaxEmptyLinesToKeep: 1
+
+# ==================== FixNamespaceComments ====================
+# true 为足够长的 namespace 添加/修正结尾注释，长度也受 ShortNamespaceLines 影响。
+# 样例 FixNamespaceComments: false
+#   namespace N {
+#   void f();
+#   void g();
+#   void h();
+#   void i();
+#   }
+# 样例 FixNamespaceComments: true
+#   namespace N {
+#   void f();
+#   void g();
+#   void h();
+#   void i();
+#   }  // namespace N
+FixNamespaceComments: true
+
+# ==================== LineEnding ====================
+# LF 强制 LF；CRLF 强制 CRLF；DeriveLF/DeriveCRLF 优先推断输入，无主导风格时分别回退 LF/CRLF。样例显式标记换行符。
+# 样例 LineEnding: "LF"
+#   int a;<LF>int b;<LF>
+# 样例 LineEnding: "CRLF"
+#   int a;<CR><LF>int b;<CR><LF>
+# 样例 LineEnding: "DeriveLF"
+#   int a;<LF>int b;<LF>
+# 样例 LineEnding: "DeriveCRLF"
+#   int a;<LF>int b;<LF>
+LineEnding: DeriveLF
+
+# ==================== SortIncludes ====================
+# 现有三个字段 Enabled/IgnoreCase/IgnoreExtension 均取 true 或 false：分别控制启用、忽略大小写、优先比较去扩展名后的名称。样例依次展示关闭、普通排序、忽略大小写和忽略扩展名。
+# 样例 SortIncludes: {"Enabled": false}
+#   #include "a.h"
+#   #include "B.h"
+#   #include "A-util.h"
+#   #include "A.inc"
+#   #include "A.h"
+# 样例 SortIncludes: {"Enabled": true, "IgnoreCase": false, "IgnoreExtension": false}
+#   #include "A-util.h"
+#   #include "A.h"
+#   #include "A.inc"
+#   #include "B.h"
+#   #include "a.h"
+# 样例 SortIncludes: {"Enabled": true, "IgnoreCase": true, "IgnoreExtension": false}
+#   #include "A-util.h"
+#   #include "A.h"
+#   #include "a.h"
+#   #include "A.inc"
+#   #include "B.h"
+# 样例 SortIncludes: {"Enabled": true, "IgnoreCase": false, "IgnoreExtension": true}
+#   #include "A.h"
+#   #include "A.inc"
+#   #include "A-util.h"
+#   #include "B.h"
+#   #include "a.h"
+SortIncludes:
+    Enabled: true
+    IgnoreCase: false
+    IgnoreExtension: false
+
+# ==================== IncludeBlocks ====================
+# Preserve 保留分块；Merge 合并；Regroup 合并后按类别重新分块。
+# 样例 IncludeBlocks: "Preserve"
+#   #include <z.h>
+#
+#   #include <ihxnan>
+#   #include <a.h>
+# 样例 IncludeBlocks: "Merge"
+#   #include <ihxnan>
+#   #include <a.h>
+#   #include <z.h>
+# 样例 IncludeBlocks: "Regroup"
+#   #include <ihxnan>
+#
+#   #include <a.h>
+#   #include <z.h>
+IncludeBlocks: Regroup
+
+# ==================== IncludeCategories ====================
+# 列表可为空 [] 或包含任意多个分类映射。Regex 为 POSIX 扩展正则字符串，例如 ^<foo/、.*；Priority/SortPriority 为有符号整数，例如 -200、0、10；CaseSensitive 为 true/false。按首个正则匹配项分类；Priority 决定分组，SortPriority 决定 Regroup 时的排序优先级，0 在实际排序时回退 Priority。CaseSensitive: false 可匹配 IHXNAN，true 区分大小写。下面展示当前列表；任意正则与整数无法穷举。
+# 样例 IncludeCategories: [{"Regex": "<ihxnan>", "Priority": -200, "SortPriority": 0, "CaseSensitive": false}, {"Regex": "ihxnan", "Priority": -100, "SortPriority": 0, "CaseSensitive": false}, {"Regex": ".*", "Priority": 10, "SortPriority": 0, "CaseSensitive": false}]
+#   #include <ihxnan>
+#
+#   #include "myihxnan.h"
+#
+#   #include <a.h>
+#   #include <z.h>
+# 补充样例 IncludeCategories: [{"Regex": "ihxnan", "Priority": -1, "SortPriority": 0, "CaseSensitive": false}, {"Regex": ".*", "Priority": 10, "SortPriority": 0, "CaseSensitive": false}]
+#   #include <IHXNAN>
+#   #include <ihxnan>
+#
+#   #include <a.h>
+# 补充样例 IncludeCategories: [{"Regex": "ihxnan", "Priority": -1, "SortPriority": 0, "CaseSensitive": true}, {"Regex": ".*", "Priority": 10, "SortPriority": 0, "CaseSensitive": false}]
+#   #include <ihxnan>
+#
+#   #include <IHXNAN>
+#   #include <a.h>
 IncludeCategories:
-    # 第 1 组: <ihxnan/...> 系统头文件风格，优先级最高
-    - Regex: "<ihxnan>"
-      Priority: -200
-
-    # 第 2 组: "ihxnan/..." 项目内部引用头文件
-    - Regex: "ihxnan"
-      Priority: -100
-
-    # 第 3 组: 其余所有头文件（标准库、第三方等）
-    - Regex: ".*"
-      Priority: 10
+-   Regex: <ihxnan>
+    Priority: -200
+    SortPriority: 0
+    CaseSensitive: false
+-   Regex: ihxnan
+    Priority: -100
+    SortPriority: 0
+    CaseSensitive: false
+-   Regex: .*
+    Priority: 10
+    SortPriority: 0
+    CaseSensitive: false
