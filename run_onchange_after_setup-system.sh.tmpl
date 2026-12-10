@@ -2,11 +2,6 @@
 set -euo pipefail
 
 {{- if eq .chezmoi.os "linux" }}
-if [[ ! -f /etc/arch-release ]]; then
-  echo "==> 跳过：系统配置仅支持 Arch / CachyOS"
-  exit 0
-fi
-
 echo "==> 配置 ZRAM（磁盘 swap 和休眠目标保持原配置）"
 sudo bash -s <<'SYSTEM_SETUP'
 set -euo pipefail

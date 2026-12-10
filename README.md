@@ -12,10 +12,10 @@
 
 ## 前置要求
 
-- Arch Linux 或 CachyOS，使用普通用户运行 chezmoi，系统改动由脚本调用 `sudo`。
-- 基础工具：`git`、`chezmoi`、`sudo`；需要解密时还要准备匹配仓库 recipient 的 age 私钥。Arch 系可先执行 `sudo pacman -S --needed git chezmoi age`。
+- Arch Linux、CachyOS 等 Arch 系发行版支持完整恢复，使用有 sudo 权限的普通用户运行 chezmoi。其他系统只应用用户配置文件。
+- 初始化需要 `git` 和 `chezmoi`。完整恢复还需要 `sudo`，解密需要匹配仓库 recipient 的 age 私钥。Arch 系可先执行 `sudo pacman -S --needed git chezmoi age`。
 - 默认 source 目录为 `~/.local/share/chezmoi`（遵循 `XDG_DATA_HOME`），也可用 `--source` 指定其他位置。[.chezmoi.toml.tmpl](.chezmoi.toml.tmpl) 保留初始化时实际使用的目录；实际位置以 `chezmoi source-path` 为准。
-- 首次安装需要联网，安装脚本会添加 archlinuxcn 和 shorin-arch 软件源。
+- 完整恢复需要联网，安装脚本会添加 archlinuxcn 和 shorin-arch 软件源。
 - 自动平铺在 **niri 26.04** 验证，TOML 配置需要 **Python 3.11+**，服务托管需要用户 systemd。图形会话生命周期按 `niri --session` / 显示管理器的 niri 会话设计。
 
 其他机器应用前还应检查：
@@ -50,7 +50,18 @@ chezmoi 负责桌面/开发软件、第三方仓库与签名密钥、AUR 字体�
 chezmoi init --apply ihxnan
 ```
 
-这会执行安装钩子。若想先检查配置，可以只初始化，再预览和应用：
+具备 pacman、sudo 等工具且所需 AUR 软件包可用时，Arch 系系统会执行安装和设置钩子。非 Arch 系系统、缺少必要工具，或需要安装的 AUR 软件包无法从 AUR 查询时，本次只应用用户配置文件，不装包、不配置系统服务。条件恢复后再次运行 `chezmoi apply` 即可执行之前跳过的钩子。
+
+在 Arch 服务器上也可以手动使用同一模式：
+
+```bash
+CHEZMOI_CONFIG_ONLY=1 chezmoi init --apply ihxnan
+CHEZMOI_CONFIG_ONLY=1 chezmoi apply
+```
+
+此开关只对当前命令生效。进入完整恢复后，签名验证、软件包事务或服务配置失败仍会报错，可在排除故障后重试。
+
+若想先检查配置，可以只初始化，再预览和应用：
 
 ```bash
 chezmoi init ihxnan
@@ -151,7 +162,7 @@ chezmoi 命名规则：
 - `run_onchange_after_install-packages.sh.tmpl`
   - 按需添加 `archlinuxcn` 与 `shorin-arch` 仓库
   - 初始化 pacman 本地签名密钥，兼容尚未初始化密钥环的 Arch 容器；仓库密钥签名失败时中止安装
-  - 导入并本地签名对应的 GPG key
+  - 从两个 HTTPS 公钥服务获取公钥，校验完整指纹后导入并本地签名
   - 执行 `pacman -Syu --noconfirm`，再按清单用 `--needed --noconfirm` 安装软件包
   - 启用 `sshd.service`、`libvirtd.socket` 和用户的 `pipewire-pulse.socket`，并把当前用户加入 `libvirt` 组；真实系统服务启动失败会中止，离线环境延迟到启动/登录，加入新组通常需要重新登录
   - JetBrains Maple Mono 字体从 AUR 安装（shorin 仓库已下架）；终端 AI 助手使用拆包后的 `miyu-tui`

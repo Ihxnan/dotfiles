@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 {{- if eq .chezmoi.os "linux" }}
-if [[ ! -f /etc/arch-release ]]; then
-  exit 0
-fi
 command -v dms-greeter >/dev/null
 command -v niri-session >/dev/null
 sudo bash -s <<'GREETER_SETUP'

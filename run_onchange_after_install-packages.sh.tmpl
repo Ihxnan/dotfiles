@@ -6,14 +6,6 @@ if (( EUID == 0 )); then
   echo 'Run chezmoi as the intended ordinary user, without sudo.' >&2
   exit 1
 fi
-if [[ ! -f /etc/arch-release ]]; then
-  echo "==> 跳过：装包脚本仅支持 Arch / CachyOS"
-  exit 0
-fi
-
-# 用户配置和第三方仓库由 chezmoi 阶段统一管理。
-sudo sed -i 's/^#Color$/Color/' /etc/pacman.conf
-
 # ---------- 仓库：不存在才追加到 /etc/pacman.conf ----------
 add_repo() {
   local name=$1
@@ -30,21 +22,43 @@ add_repo() {
   } | sudo tee -a /etc/pacman.conf >/dev/null
 }
 
-# ---------- GPG key：缺了就 recv，然后无条件本地签名 ----------
+# ---------- GPG key：校验公钥完整指纹后导入，再本地签名 ----------
 # 无条件 lsign 是幂等的，也能修好「key 已存在但没被 lsign」的情况
 ensure_key() {
   local fp=$1
-  local short=${fp: -16}
-  if pacman-key --list-keys "$fp" >/dev/null 2>&1; then
+  local short=${fp: -16} tempdir keyfile fingerprints url imported=0
+  if sudo pacman-key --list-keys "$fp" >/dev/null 2>&1; then
     echo "==> key ${short} 已存在"
   else
     echo "==> 导入 key ${short}"
-    sudo pacman-key --recv-keys "$fp" --keyserver hkps://keyserver.ubuntu.com
+    tempdir=$(mktemp -d)
+    keyfile=$tempdir/repository.asc
+    for url in "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$fp" \
+               "https://keys.openpgp.org/vks/v1/by-fingerprint/$fp"; do
+      if curl -fsSL --connect-timeout 5 --max-time 15 -o "$keyfile" "$url" &&
+         fingerprints=$(gpg --homedir "$tempdir" --batch --no-options --with-colons --show-keys "$keyfile" |
+           awk -F: '$1 == "pub" { primary = 1 } primary && $1 == "fpr" { print $10; primary = 0 }') &&
+         [[ $fingerprints == "$fp" ]] && sudo pacman-key --add "$keyfile"; then
+        imported=1
+        break
+      fi
+    done
+    rm -rf -- "$tempdir"
+    if (( ! imported )); then
+      echo "==> 无法导入仓库签名公钥 $fp" >&2
+      return 1
+    fi
   fi
   echo "==> 本地签名 key ${short}"
   sudo pacman-key --lsign-key "$fp" >/dev/null
 }
 
+# 官方容器镜像可能只有公钥环，先创建本地签名密钥（可重复执行）。
+sudo pacman-key --init
+ensure_key 4B1DE545A801D4549BFD3FEF90CB3D62C13D4796  # farseerfc — archlinuxcn
+ensure_key 8ED9ABE61CDBAABAC4B6A694C9218E60C13B4BA8  # shorinkiwata — shorin-arch
+
+sudo sed -i 's/^#Color$/Color/' /etc/pacman.conf
 add_repo archlinuxcn \
   'https://mirrors.ustc.edu.cn/archlinuxcn/$arch' \
   'https://mirrors.tuna.tsinghua.edu.cn/archlinuxcn/$arch' \
@@ -52,11 +66,6 @@ add_repo archlinuxcn \
   'https://repo.huaweicloud.com/archlinuxcn/$arch'
 add_repo shorin-arch \
   'https://repo.shorin.xyz/archlinux/$arch'
-
-# 官方容器镜像可能只有公钥环，先创建本地签名密钥（可重复执行）。
-sudo pacman-key --init
-ensure_key 4B1DE545A801D4549BFD3FEF90CB3D62C13D4796  # farseerfc — archlinuxcn
-ensure_key 8ED9ABE61CDBAABAC4B6A694C9218E60C13B4BA8  # shorinkiwata — shorin-arch
 
 echo "==> 同步仓库数据库"
 sudo pacman -Syu --noconfirm
@@ -108,20 +117,31 @@ pacman_pkgs=(
 install_missing_packages "${pacman_pkgs[@]}"
 
 {{ if .packages.arch.aur }}
-echo "==> AUR"
-install_missing_packages base-devel
-if ! command -v paru >/dev/null 2>&1; then
-  tmp="$(mktemp -d)"
-  git clone --depth=1 https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
-  ( cd "$tmp/paru-bin" && makepkg -si --noconfirm )
-  rm -rf "$tmp"
-fi
 aur_pkgs=(
 {{- range .packages.arch.aur }}
   {{ . | shellQuote }}
 {{- end }}
 )
-paru -S --needed --noconfirm "${aur_pkgs[@]}"
+missing_aur_pkgs=()
+for package in "${aur_pkgs[@]}"; do
+  if ! pacman -Qq "$package" >/dev/null 2>&1; then
+    missing_aur_pkgs+=("$package")
+  fi
+done
+if ((${#missing_aur_pkgs[@]})); then
+  echo "==> AUR"
+  install_missing_packages base-devel
+  if ! command -v paru >/dev/null 2>&1; then
+    (
+      tmp=$(mktemp -d)
+      trap 'rm -rf -- "$tmp"' EXIT
+      git clone --depth=1 https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
+      cd "$tmp/paru-bin"
+      makepkg -si --noconfirm
+    )
+  fi
+  paru -S --needed --noconfirm "${missing_aur_pkgs[@]}"
+fi
 {{- end }}
 
 {{ range .packages.arch.system_services }}

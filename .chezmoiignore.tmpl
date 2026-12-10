@@ -7,6 +7,63 @@ tests
 tests/**
 archinstall.sh
 
+# Keep the same dotfiles on every host. Excluding the hooks here lets chezmoi
+# run them later if the required tools or AUR access become available.
+{{- $arch := and (eq .chezmoi.os "linux") (or (eq .chezmoi.osRelease.id "arch") (has "arch" (splitList " " (.chezmoi.osRelease.idLike | default "")))) }}
+{{- $applying := and (has .chezmoi.command (list "apply" "update")) (not .chezmoi.flags.dryRun) }}
+{{- $reason := "" }}
+{{- if eq (env "CHEZMOI_CONFIG_ONLY") "1" }}
+{{-   $reason = "已指定 CHEZMOI_CONFIG_ONLY=1" }}
+{{- else if not $arch }}
+{{-   $reason = "当前系统不属于 Arch 系" }}
+{{- else if or (eq .chezmoi.uid "0") (not (and (lookPath "bash") (lookPath "sudo") (lookPath "pacman") (lookPath "pacman-conf") (lookPath "pacman-key") (lookPath "curl") (lookPath "gpg") (lookPath "systemctl"))) }}
+{{-   $reason = "完整设置需要普通用户以及可用的 pacman、sudo 和系统工具" }}
+{{- else if $applying }}
+{{-   $probe := `
+    if ! pacman-conf --repo-list >/dev/null 2>&1 || ! pacman -Qq >/dev/null 2>&1; then
+      echo '无法读取 pacman 的仓库配置或本地软件包数据库'
+      exit 0
+    fi
+    read -ra packages <<< "$1"
+    args=()
+    missing=()
+    for package in "${packages[@]}"; do
+      if ! pacman -Qq "$package" >/dev/null 2>&1; then
+        missing+=("$package")
+        args+=(--data-urlencode "arg[]=$package")
+      fi
+    done
+    if ((${#missing[@]})); then
+      if ! command -v git >/dev/null || ! command -v makepkg >/dev/null; then
+        echo '缺少 AUR 所需的 git 或 makepkg'
+        exit 0
+      fi
+      if ! response=$(curl -fsS --connect-timeout 4 --max-time 8 --get "${args[@]}" https://aur.archlinux.org/rpc/v5/info 2>/dev/null); then
+        echo '无法访问 AUR'
+        exit 0
+      fi
+      for package in "${missing[@]}"; do
+        if [[ ! $response =~ \"Name\"[[:space:]]*:[[:space:]]*\""$package"\" ]]; then
+          echo "AUR 未提供 $package"
+          exit 0
+        fi
+      done
+    fi
+  ` }}
+{{-   $reason = output "bash" "-c" $probe "chezmoi-package-check" (join " " .packages.arch.aur) | trim }}
+{{- end }}
+{{ if $reason }}
+{{ if $applying }}
+{{ warnf "仅应用配置文件：%s" $reason }}
+{{ end }}
+install-packages.sh
+setup-desktop.sh
+setup-greeter.sh
+setup-system.sh
+setup-user-directories.sh
+symlink-hpp.sh
+{{ end }}
+
 # 没有 age 密钥时跳过加密文件，避免 chezmoi apply 整体中止
 {{ if eq (len (glob (joinPath .chezmoi.homeDir ".config" "chezmoi" "key.txt"))) 0 }}
 {{ warnf "未找到 age 密钥 ~/.config/chezmoi/key.txt，已跳过 ~/.ssh/id_ed25519 与 ~/.config/fish/conf.d/secret.fish；配置密钥后重新 chezmoi apply 即可应用" }}
