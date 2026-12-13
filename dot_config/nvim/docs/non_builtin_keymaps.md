@@ -131,7 +131,9 @@ Notebook 相关命令：NotebookNew path/to/file.ipynb 新建 Notebook；Noteboo
 | gh                                  | 普通 | 查看 LSP 悬浮文档            |                                           |
 | &lt;leader&gt;rn                    | 普通 | 重命名符号                   | LSP                                       |
 | &lt;leader&gt;ca                    | 普通 | 执行代码动作                 | LSP                                       |
-| &lt;leader&gt;] / &lt;leader&gt;[   | 普通 | 下一个/上一个诊断            | 浮窗显示详情                              |
+| &lt;leader&gt;] / &lt;leader&gt;[   | 普通 | 下一个/上一个诊断            | LSP 缓冲区，浮窗显示详情                  |
+| &lt;leader&gt;] / &lt;leader&gt;[   | 普通 | 下一个/上一个拼写问题        | Markdown                                  |
+| &lt;leader&gt;=                    | 普通 | 查看光标处单词的拼写建议    | Markdown                                  |
 | &lt;leader&gt;dh / &lt;leader&gt;dl | 普通 | 打开诊断浮窗/位置列表        |                                           |
 | &lt;leader&gt;uh                    | 普通 | 切换参数与类型提示           | 当前缓冲区；LSP 支持时可用，默认自动开启  |
 | &lt;leader&gt;ul                    | 普通 | 选择诊断语言                 | Pyright 简体中文/英文；选择后重启 Pyright |

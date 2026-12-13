@@ -83,14 +83,16 @@ return {
                 -- 引用、实现与类型定义使用内置 grr / gri / grt，避免覆盖 gr 前缀。
                 vim.keymap.set("n", "gh", vim.lsp.buf.hover, vim.tbl_extend("force", opts, { desc = "悬浮文档" }))
 
-                -- ✅ 新版诊断跳转（无废弃警告）
-                vim.keymap.set("n", "<leader>]", function()
-                    vim.diagnostic.jump({ count = 1, float = true })
-                end, vim.tbl_extend("force", opts, { desc = "下一个错误" }))
+                -- Markdown 使用这两个快捷键跳转拼写问题。
+                if vim.bo[bufnr].filetype ~= "markdown" then
+                    vim.keymap.set("n", "<leader>]", function()
+                        vim.diagnostic.jump({ count = 1, float = true })
+                    end, vim.tbl_extend("force", opts, { desc = "下一个错误" }))
 
-                vim.keymap.set("n", "<leader>[", function()
-                    vim.diagnostic.jump({ count = -1, float = true })
-                end, vim.tbl_extend("force", opts, { desc = "上一个错误" }))
+                    vim.keymap.set("n", "<leader>[", function()
+                        vim.diagnostic.jump({ count = -1, float = true })
+                    end, vim.tbl_extend("force", opts, { desc = "上一个错误" }))
+                end
 
                 vim.keymap.set("n", "<leader>dl", vim.diagnostic.setloclist, vim.tbl_extend("force", opts, { desc = "错误列表" }))
                 vim.keymap.set("n", "<leader>dh", vim.diagnostic.open_float, vim.tbl_extend("force", opts, { desc = "悬浮错误" }))
