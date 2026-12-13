@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Show Linux battery charge, battery-side power and estimated remaining time.
+set -u
+if [[ $# -gt 0 ]]; then
+    printf '用法：power-check\n持续查看：watch -n 2 power-check\n'
+    [[ "$1" == '-h' || "$1" == '--help' ]] && exit 0
+    exit 2
+fi
+found=0
+for battery in /sys/class/power_supply/*; do
+    [[ -r "$battery/type" ]] || continue
+    [[ $(< "$battery/type") == Battery ]] || continue
+    if [[ -r "$battery/present" && $(< "$battery/present") == 0 ]]; then continue; fi
+    found=1
+    status=Unknown
+    [[ ! -r "$battery/status" ]] || status=$(< "$battery/status")
+    # Missing measurements stay empty, rather than being reported as zero.
+    capacity= power= energy= full= charge= charge_full= voltage= current=
+    for field in capacity power_now energy_now energy_full charge_now charge_full voltage_now current_now; do
+        value=
+        [[ ! -r "$battery/$field" ]] || value=$(< "$battery/$field")
+        case "$field" in
+            capacity) capacity=$value;; power_now) power=$value;;
+            energy_now) energy=$value;; energy_full) full=$value;;
+            charge_now) charge=$value;; charge_full) charge_full=$value;;
+            voltage_now) voltage=$value;; current_now) current=$value;;
+        esac
+    done
+    awk -v name="${battery##*/}" -v status="$status" -v cap="$capacity" \
+        -v p="$power" -v e="$energy" -v f="$full" -v q="$charge" \
+        -v qf="$charge_full" -v v="$voltage" -v i="$current" '
+    function numeric(x) { return x ~ /^-?[0-9]+([.][0-9]+)?$/ }
+    function abs(x) { return x < 0 ? -x : x }
+    BEGIN {
+        label=status
+        if (status=="Charging") label="充电中"
+        else if (status=="Discharging") label="放电中"
+        else if (status=="Full") label="已充满"
+        else if (status=="Not charging") label="未充电"
+        else if (status=="Unknown") label="未知"
+        printf "%s  %s\n", name, label
+        if (numeric(cap)) printf "当前电量：%g%%\n", cap
+        else print "当前电量：暂不可用"
+        watts=-1
+        if (numeric(p)) watts=abs(p)/1000000
+        else if (numeric(i) && numeric(v)) watts=abs(i*v)/1000000000000
+        if (watts>=0) printf "电池功率：%.2f W\n", watts
+        else print "电池功率：暂不可用"
+        hours=-1
+        if (status=="Discharging" || status=="Charging") {
+            if (numeric(q) && numeric(i) && abs(i)>0 && (status=="Discharging" || numeric(qf)))
+                hours=(status=="Charging" ? qf-q : q)/abs(i)
+            else if (numeric(e) && watts>0 && (status=="Discharging" || numeric(f)))
+                hours=(status=="Charging" ? f-e : e)/1000000/watts
+            title=(status=="Charging" ? "预计充满" : "预计剩余")
+            if (hours>=0) {
+                minutes=int(hours*60+0.5)
+                printf "%s：约 %d 小时 %d 分钟\n", title, int(minutes/60), minutes%60
+            } else printf "%s：暂无法估算\n", title
+        } else if (status=="Full") print "剩余时间：已充满，放电后可估算续航"
+        else print "剩余时间：当前未放电，暂无法估算"
+    }'
+done
+if [[ $found == 0 ]]; then
+    printf '未检测到电池\n' >&2
+    exit 1
+fi
