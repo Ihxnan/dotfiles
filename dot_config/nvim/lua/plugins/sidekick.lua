@@ -7,8 +7,16 @@ return {
     cmd = "Sidekick",
     dependencies = { "folke/snacks.nvim", "nvim-telescope/telescope.nvim" },
     keys = {
-        { "<leader>ai", function() require("sidekick.cli").toggle({ name = "codex", focus = true }) end,
-            desc = "AI: 打开/隐藏 Codex" },
+        { "<leader>ai", function()
+            if vim.bo.buftype == "" and vim.bo.modified then
+                local ok, err = pcall(vim.cmd.update)
+                if not ok then
+                    vim.notify("保存当前文件失败：" .. tostring(err), vim.log.levels.ERROR)
+                    return
+                end
+            end
+            require("sidekick.cli").toggle({ name = "codex", focus = true })
+        end, desc = "AI: 保存当前文件并切换 Codex 侧栏" },
         { "<leader>af", function() send("{file}") end, desc = "AI: 发送当前文件" },
         { "<leader>as", function() send("代码位置：{position}\n选中代码：\n{selection}") end,
             mode = "x", desc = "AI: 发送选区及文件位置" },
