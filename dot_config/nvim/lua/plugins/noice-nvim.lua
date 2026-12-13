@@ -27,13 +27,14 @@ return {
             popupmenu = { enabled = true, backend = "nui" },
             views = {
                 cmdline_popup = {
-                    position = { row = 5, col = "50%" },
-                    size = { width = 80, height = "auto" },
+                    position = { row = "50%", col = "50%" },
+                    -- Scale with the editor width so narrow terminals do not clip the popup.
+                    size = { width = "70%", min_width = 1, height = "auto" },
                 },
                 popupmenu = {
                     relative = "editor",
                     position = { row = 8, col = "50%" },
-                    size = { width = 80, height = 10 },
+                    size = { width = "70%", min_width = 1, height = 10 },
                     border = { style = "rounded", padding = { 0, 1 } },
                     win_options = { winhighlight = { Normal = "Normal", FloatBorder = "DiagnosticInfo" } },
                 },
