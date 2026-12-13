@@ -4,6 +4,7 @@ local source, selected, floating, buffer, placement
 local render_version = 0
 local last_size
 local detecting, terminal_ready = false, false
+local preparing, prepared = false, false
 local function redraw()
     for _, win in ipairs(vim.api.nvim_list_wins()) do
         if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "alpha" then
@@ -35,8 +36,7 @@ local function image_api()
     return image
 end
 
-function M.available()
-    if not image_api() then return false end
+local function select_source()
     if not selected then
         selected = true
         local folder = vim.g.dashboard_image_dir or (vim.fn.expand("~") .. "/.cache/fastfetch_waifu")
@@ -61,6 +61,34 @@ function M.available()
         end
     end
     return source ~= nil
+end
+
+-- Start conversion while terminal detection and Alpha initialization proceed.
+-- Use the converter directly: creating a Snacks Image would send pixels before
+-- terminal detection has completed. Placement later reuses the conversion cache.
+function M.prepare()
+    if not select_source() then return end
+    image_api()
+    if preparing then return end
+    local ok, image = pcall(require, "snacks.image")
+    if not ok then return end
+    preparing = true
+    local started = pcall(function()
+        image.convert.convert({
+            src = source,
+            on_done = function()
+                prepared = true
+                vim.schedule(redraw)
+            end,
+        }):run()
+    end)
+    -- Preserve normal rendering if prewarming is unavailable.
+    if not started then prepared = true end
+end
+
+function M.available()
+    M.prepare()
+    return image_api() ~= nil and source ~= nil and prepared
 end
 
 function M.close()

@@ -5,6 +5,13 @@ return {
 	{
 		"folke/snacks.nvim",
 		priority = 1000,
+		config = function(_, opts)
+			require("snacks").setup(opts)
+			-- Prewarm only for an interactive dashboard startup, not file editing.
+			if vim.fn.argc() == 0 and #vim.api.nvim_list_uis() > 0 then
+				require("config.dashboard_image").prepare()
+			end
+		end,
 		opts = {
 			-- 禁用 snacks 的 dashboard（与 alpha-nvim 冲突）与 notifier
 			dashboard = { enabled = false },

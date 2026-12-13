@@ -4,6 +4,7 @@ vim.opt.rtp:prepend(vim.fn.getcwd())
 vim.opt.rtp:prepend(vim.fn.stdpath("data") .. "/lazy/snacks.nvim")
 local folder = assert(vim.uv.fs_mkdtemp("/tmp/dashboard-image-real-XXXXXX"))
 local image = require("snacks").image
+image.config.cache = folder .. "/cache"
 image.terminal.detect = function(callback) callback({}) end
 image.terminal.env = function() return { supported = true, placeholders = true, remote = false } end
 image.terminal.request = function() end

@@ -7,6 +7,8 @@ vim.fn.writefile({}, folder .. "/used/b.png")
 vim.g.dashboard_image_dir = folder
 local supported, created, closed, updated, sent = true, 0, 0, 0, 0
 local detection_done
+local conversion_done, conversions, prepared_source
+conversions = 0
 local cached_image = {
     file = "test.png",
     sent = true,
@@ -14,6 +16,11 @@ local cached_image = {
     send = function(self) sent = sent + 1; self.sent = true end,
 }
 package.loaded["snacks.image"] = {
+    convert = { convert = function(opts)
+        prepared_source = opts.src
+        conversion_done = opts.on_done
+        return { run = function() conversions = conversions + 1 end }
+    end },
     util = { fit = function() return { width = 8, height = 6 } end },
     supports_terminal = function() return supported end,
     terminal = {
@@ -40,14 +47,20 @@ local function tests()
     local image = require("config.dashboard_image")
     assert(not image.available(), "Wait for asynchronous terminal detection")
     assert(detection_done)
+    assert(conversions == 1, "Conversion must start before terminal detection completes")
+    image.prepare()
+    assert(conversions == 1, "Prewarming must not start duplicate conversion jobs")
     detection_done()
     vim.wait(20)
+    assert(not image.available(), "Do not race placement against unfinished conversion")
+    conversion_done()
     assert(image.available())
     local win = vim.api.nvim_get_current_win()
     vim.bo.filetype = "alpha"
     image.setup()
     image.render(win, { row = 2, col = 2, width = 20, height = 10 })
     assert(created == 1 and vim.api.nvim_get_current_win() == win)
+    assert(prepared_source == folder .. "/a.jpg" or prepared_source == folder .. "/used/b.png")
     assert(sent == 1, "Cached image data must be resent on opening")
     assert(vim.wait(300, function() return sent == 2 end), "Repaint after initial conversion/render")
     image.render(win, { row = 2, col = 2, width = 25, height = 12 })
