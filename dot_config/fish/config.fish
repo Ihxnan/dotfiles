@@ -48,3 +48,5 @@ end
 function raw
 	command ~/.local/bin/random-anime-wallpaper-dms $argv
 end
+
+set -gx MIYU_CORE_BIN /usr/bin/miyu
