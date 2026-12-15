@@ -522,7 +522,8 @@ LambdaBodyIndentation: Signature
 #   };
 #   void f() { work(); }
 #   void g() {}
-AllowShortFunctionsOnASingleLine: Empty
+# 所有函数（包括类内函数与空函数）的函数体都展开，不压缩为单行。
+AllowShortFunctionsOnASingleLine: None
 
 # ==================== InsertBraces ====================
 # true：为 if/else、for、while、do 的语句体自动添加大括号；false：不自动添加。
