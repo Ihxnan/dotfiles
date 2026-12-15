@@ -2,7 +2,7 @@
 set -euo pipefail
 
 {{- if eq .chezmoi.os "linux" }}
-echo "==> 配置 ZRAM（磁盘 swap 和休眠目标保持原配置）"
+echo "==> 配置 ZRAM（本配置不使用磁盘 swap，也不支持休眠恢复）"
 sudo bash -s <<'SYSTEM_SETUP'
 set -euo pipefail
 # 可传入隔离根目录进行文件生成测试；正常运行使用 /。

@@ -28,7 +28,7 @@
 
 ### 从 Arch ISO 安装基础系统
 
-`archinstall.sh` 只在 x86_64 UEFI 模式启动的 Arch ISO 中以 root 运行，交互确认后会格式化指定的整盘或根分区。它负责磁盘/Btrfs 子卷、基础系统、Linux LTS 和 Zen 双内核与固件、GRUB、磁盘 swap/休眠、NetworkManager、用户和 sudo。额外预装 `git` 与 `chezmoi`，用于重启后的配置入口。不会自动执行 chezmoi apply。
+`archinstall.sh` 只在 x86_64 UEFI 模式启动的 Arch ISO 中以 root 运行，交互确认后会格式化指定的整盘或根分区。空盘安装可选择让 root 使用剩余空间（EFI 默认 512M），或手动设置 EFI 与 root 大小；手动方案留下的空间保持未分配。它负责磁盘/Btrfs 子卷、基础系统、Linux LTS 和 Zen 双内核与固件、GRUB、NetworkManager、用户和 sudo。全盘安装只创建 EFI 与 root 分区，不创建磁盘 swap；后续由 chezmoi 配置 ZRAM。额外预装 `git` 与 `chezmoi`，用于重启后的配置入口。不会自动执行 chezmoi apply。
 
 ISO 阶段不再安装 `base-devel`、Neovim、内核头文件、paru 或 ZRAM，也不添加第三方仓库。内核头文件只有编译外部模块（如 DKMS）时才需要，按所用内核单独安装。
 
@@ -169,7 +169,7 @@ chezmoi 命名规则：
   - AUR 清单非空且没有 `paru` 时，会通过 `paru-bin` 构建安装它
 - `run_onchange_after_setup-system.sh.tmpl`
   - 在装包之后配置 ZRAM：容量等于内存、Zstd 压缩、swap 优先级 100
-  - 用 systemd 服务在 ZRAM 创建前关闭 Zswap；不改写 GRUB 或已有磁盘 swap/休眠目标
+  - 用 systemd 服务在 ZRAM 创建前关闭 Zswap；不配置磁盘 swap 或休眠恢复
   - 已启用的 ZRAM 不会重启，新参数下次启动生效；容器中只写入配置并启用服务，重启后生效
 - `dot_config/paru/paru.conf` 与各 shell / `environment.d` 配置
   - chezmoi 管理 paru 的 `BottomUp` 和 `EDITOR=nvim`；桌面环境变量重新登录后生效

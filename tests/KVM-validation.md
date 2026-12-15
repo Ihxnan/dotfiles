@@ -12,14 +12,14 @@
 
 ## 通过
 
-- 基础安装完成，磁盘 Btrfs 根目录、home、EFI 与选定 swap 均正常。
+- 基础安装完成，磁盘 Btrfs 根目录、home 与 EFI 均正常；安装器不创建磁盘 swap。
 - 基础阶段包含 Git、chezmoi、LTS 和 Zen；未安装 Neovim、paru 或 base-devel，未自动应用 chezmoi。
 - 硬盘实际启动 Zen `7.3.7-zen1-1-zen` 和 LTS `6.18.67-1-lts`。
 - 仓库密钥初始化、第三方包、官方包和 AUR 字体实际下载安装成功。
 - niri 配置验证通过；嵌套图形会话中 DMS 顶栏和 Kitty 实际显示，fcitx5 与自动平铺服务运行。
 - PipeWire / WirePlumber 识别虚拟机音频设备和输出；未做主观听音与中文输入交互验收。
 - Python `ihxnan` 模块导入成功，36 个 C++ 模板头文件链接生成成功。
-- ZRAM 约 3.7 GiB、优先级 100，磁盘 swap 保留；重启后 ZRAM 仍启用、Zswap 为 N。
+- ZRAM 约 3.7 GiB、优先级 100；重启后 ZRAM 仍启用、Zswap 为 N。
 - 重复和重启后 `chezmoi apply --force` 返回 0；未重新运行内容未变化的脚本。使用 force 是因为 fcitx5 运行时会修改受管配置，普通 apply 会要求交互确认。
 - 重启后系统和用户服务无失败项，NetworkManager、sshd、libvirtd.socket 正常。
 - 本地安装器 11 组检查、ZRAM 场景检查、模板链接 6 项检查和 diff 格式检查通过。
@@ -27,7 +27,7 @@
 ## 限制
 
 - 当前 KVM 没有可用宿主渲染设备，原生 TTY niri 报软件 EGL 被拒绝。改用测试专用 Xvfb 上的嵌套 niri 完成图形显示检查，不能替代有 GPU 加速的原生桌面验收。Xvfb 不加入仓库依赖。
-- 未测试保留其他操作系统的双启动安装、休眠恢复、Wi-Fi 实机、显卡专有驱动或全部 Neovim 插件首次联网安装。
+- 未测试保留其他操作系统的双启动安装、Wi-Fi 实机、显卡专有驱动或全部 Neovim 插件首次联网安装。ZRAM 不提供休眠恢复。
 - 没有 age 私钥，按仓库规则跳过加密私有配置。
 - 虚拟机保留用于复查；测试专用免密 sudo、自动登录与 SSH 授权已清理。
 
@@ -48,3 +48,11 @@
 - GTK 书签、Neovim server 提交路径及 yun 改用当前用户目录；yun 使用 mock 检查空格路径、参数和失败传播，未连接或挂载远程云盘。
 - niri 补齐跨列补位同时启用 RTL 的回归，71 项离线检查通过；这三项新增检查未作为真实桌面场景计数。
 - 这轮是针对修复的验证，未重新格式化并完整安装操作系统。
+
+## 2026-12-15 分区大小专项测试
+
+- 在 UEFI KVM 中启动 Arch ISO，使用独立 12 GiB 临时 qcow2 磁盘 `/dev/vda`；完整安装器从 root 所有、权限 600 的旧格式答案文件启动。
+- 默认布局实际创建并格式化 EFI 512 MiB 和占用剩余空间的 Btrfs root，创建 `@`、`@home` 子卷；旧答案文件的输入顺序保持兼容。
+- 手动布局使用 `--efi-size 768M --root-size 6G`，实际创建 768 MiB EFI 与 6 GiB root，约 5.2 GiB 保持未分配；`sgdisk -v` 检查无 GPT 问题。
+- 默认布局的 root 末尾未落在 2048 扇区边界，`sgdisk -v` 给出对齐提示，同时报告 `No problems found`；剩余 2014 个扇区。分区创建、格式化和子卷步骤通过。
+- pacstrap 下载软件包时停止本次专项测试；该轮未完成基础系统安装或启动验证。

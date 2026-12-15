@@ -38,44 +38,17 @@ require_empty_install_target() {
 }
 
 write_install_fstab() {
-    local target=$1 swap=${2:-} staging uuid
+    local target=$1 staging
     staging=$(mktemp)
     if ! genfstab -U "$target" > "$staging"; then
         rm -f -- "$staging"
         return 1
     fi
-    # genfstab enumerates all live-ISO swaps; include only our selected device.
+    # Never copy live ISO or disk swap entries; the installed system uses ZRAM.
     awk '$3 != "swap"' "$staging" > "$staging.filtered"
     rm -f -- "$staging"
-    if [[ -n $swap ]]; then
-        uuid=$(blkid -s UUID -o value "$swap") || { rm -f -- "$staging.filtered"; return 1; }
-        [[ $uuid =~ ^[a-fA-F0-9-]+$ ]] || die 'Selected swap has no valid UUID.'
-        printf '\nUUID=%s none swap defaults 0 0\n' "$uuid" >> "$staging.filtered"
-    fi
     install -m 644 -- "$staging.filtered" "$target/etc/fstab"
     rm -f -- "$staging.filtered"
-}
-
-configure_resume_hook() {
-    local config=$1 resume=${2:-} staging
-    [[ -n $resume ]] || return 0
-    staging=$(mktemp)
-    if ! awk '
-        /^[[:space:]]*HOOKS=\(/ {
-            found=1
-            if ($0 ~ /(^|[[:space:](])systemd([[:space:])]|$)/ ||
-                $0 ~ /(^|[[:space:](])resume([[:space:])]|$)/) { print; next }
-            if ($0 !~ /(^|[[:space:](])filesystems([[:space:])]|$)/) exit 2
-            sub(/filesystems/, "resume filesystems", $0)
-        }
-        { print }
-        END { if (!found) exit 2 }
-    ' "$config" > "$staging"; then
-        rm -f -- "$staging"
-        die 'Cannot configure resume: expected a single-line HOOKS array with filesystems.'
-    fi
-    cat "$staging" > "$config"
-    rm -f -- "$staging"
 }
 
 require_unmounted() {
@@ -90,35 +63,50 @@ require_partition() {
         die "$1 must be a partition, not a whole disk."
 }
 
+size_to_mib() {
+    local value=$1 number unit
+    [[ $value =~ ^([0-9]{1,8})([GgMm])$ ]] || die "Invalid partition size '$value'; include M or G, such as 512M or 40G."
+    number=$((10#${BASH_REMATCH[1]}))
+    unit=${BASH_REMATCH[2],,}
+    [[ $unit != g ]] || number=$((number * 1024))
+    (( number > 0 )) || die 'Partition sizes must be positive.'
+    printf '%s\n' "$number"
+}
+
+validate_fresh_partition_sizes() {
+    local disk_mib=$1 efi_size=$2 root_size=$3 efi_mib root_mib
+    efi_mib=$(size_to_mib "$efi_size")
+    root_mib=$(size_to_mib "$root_size")
+    (( efi_mib >= 260 )) || die 'EFI partition must be at least 260 MiB.'
+    (( root_mib >= 4096 )) || die 'ROOT partition must be at least 4096 MiB.'
+    (( efi_mib + root_mib + 16 < disk_mib )) || die 'Partition sizes leave no room for GPT alignment or exceed the disk.'
+}
+
+create_fresh_partitions() {
+    local disk=$1 efi_size=$2 root_size=$3
+    sgdisk -n "1:0:+${efi_size}" -t 1:ef00 -c 1:"EFI" "$disk"
+    if [[ $root_size == remaining ]]; then
+        sgdisk -n 2:0:0 -t 2:8300 -c 2:"ROOT" "$disk"
+    else
+        sgdisk -n "2:0:+${root_size}" -t 2:8300 -c 2:"ROOT" "$disk"
+    fi
+}
+
 validate_dual_partitions() {
-    local disk=$1 efi=$2 root=$3 swap=${4:-} part parent
+    local disk=$1 efi=$2 root=$3 part parent
     disk=$(readlink -f -- "$disk")
     efi=$(readlink -f -- "$efi")
     root=$(readlink -f -- "$root")
-    [[ -z $swap ]] || swap=$(readlink -f -- "$swap")
-    [[ $efi != "$root" && ( -z $swap || ( $swap != "$efi" && $swap != "$root" ) ) ]] ||
-        die 'EFI, ROOT and SWAP must be different partitions.'
-    for part in "$efi" "$root" ${swap:+"$swap"}; do
+    [[ $efi != "$root" ]] || die 'EFI and ROOT must be different partitions.'
+    for part in "$efi" "$root"; do
         require_partition "$part"
         parent=$(lsblk -dnro PKNAME "$part")
         [[ $(readlink -f -- "/dev/$parent") == "$disk" ]] ||
             die "$part is not a partition of $disk."
     done
     [[ $(lsblk -dnro FSTYPE "$efi") == vfat ]] || die 'EFI must have a FAT filesystem.'
-    [[ -z $swap || $(lsblk -dnro FSTYPE "$swap") == swap ]] ||
-        die 'Select an existing swap partition, or leave SWAP empty.'
     require_unmounted "$efi"
     require_unmounted "$root"
-}
-
-activate_existing_swap() {
-    # Preserve its UUID and do not enable an already active swap twice.
-    local active active_swaps
-    active_swaps=$(swapon --show=NAME --noheadings --raw) || return
-    while IFS= read -r active; do
-        [[ -z $active || $(readlink -f -- "$active") != "$1" ]] || return 0
-    done <<< "$active_swaps"
-    swapon "$1"
 }
 
 set_install_password() {
@@ -152,12 +140,16 @@ fi
 # Log file setup
 ANSWERS_FILE=""
 ERASE_DISK=""
+EFI_SIZE_ARG=""
+ROOT_SIZE_ARG=""
 NO_REBOOT=0
 SKIP_REFLECTOR=0
 while (( $# )); do
     case $1 in
         --answers-file) [[ $# -ge 2 ]] || die 'Missing answers file.'; ANSWERS_FILE=$2; shift 2 ;;
         --erase-disk) [[ $# -ge 2 ]] || die 'Missing disk.'; ERASE_DISK=$2; shift 2 ;;
+        --efi-size) [[ $# -ge 2 ]] || die 'Missing EFI size.'; EFI_SIZE_ARG=$2; shift 2 ;;
+        --root-size) [[ $# -ge 2 ]] || die 'Missing ROOT size.'; ROOT_SIZE_ARG=$2; shift 2 ;;
         --no-reboot) NO_REBOOT=1; shift ;;
         --skip-reflector) SKIP_REFLECTOR=1; shift ;;
         *) die "Unknown option: $1" ;;
@@ -166,6 +158,9 @@ done
 if [[ -n $ANSWERS_FILE ]]; then
     [[ -n $ERASE_DISK && -f $ANSWERS_FILE ]] || die '--answers-file requires a regular file and explicit --erase-disk DEVICE.'
     [[ $(stat -c %a -- "$ANSWERS_FILE") == 600 && $(stat -c %u -- "$ANSWERS_FILE") == 0 ]] || die 'Answers file must be root-owned with mode 600.'
+fi
+if [[ -n $EFI_SIZE_ARG && -z $ROOT_SIZE_ARG || -z $EFI_SIZE_ARG && -n $ROOT_SIZE_ARG ]]; then
+    die 'Specify both --efi-size and --root-size, or neither.'
 fi
 LOG_FILE="/tmp/archinstall.log"
 exec > >(tee -a "$LOG_FILE")
@@ -231,11 +226,9 @@ fi
 if [[ $DISK =~ nvme|mmcblk ]]; then
     DISK1="${DISK}p1"
     DISK2="${DISK}p2"
-    DISK3="${DISK}p3"
 else
     DISK1="${DISK}1"
     DISK2="${DISK}2"
-    DISK3="${DISK}3"
 fi
 
 echo -e "\n${BOLD}${YELLOW}═══ System Info ═══${NC}"
@@ -271,9 +264,6 @@ TIMEZONE="${TIMEZONE_INPUT:-Asia/Shanghai}"
 echo -n "Add Chinese locale zh_CN.UTF-8? (y/N): "
 read -r ADD_ZH_CN
 
-echo -n "Swap partition size for hibernation (e.g., '8G', press Enter for auto = RAM size): "
-read -r SWAP_SIZE_INPUT
-
 echo -e "\n${BOLD}${YELLOW}═══ Install Mode ═══${NC}"
 echo -n "Install alongside existing OS? (preserve partitions) (y/N): "
 read -r DUAL_BOOT
@@ -289,15 +279,51 @@ if [[ $DUAL_BOOT == [Yy] ]]; then
     echo -n "Target Arch ROOT partition (e.g., $DISK2): "
     read -r ROOT_PART_INPUT
     ROOT_PART="${ROOT_PART_INPUT}"
-    echo -n "Existing SWAP partition (leave empty to skip): "
-    read -r SWAP_PART
-
-    validate_dual_partitions "$DISK" "$EFI_PART" "$ROOT_PART" "$SWAP_PART"
+    validate_dual_partitions "$DISK" "$EFI_PART" "$ROOT_PART"
     EFI_PART=$(readlink -f -- "$EFI_PART")
     ROOT_PART=$(readlink -f -- "$ROOT_PART")
-    [[ -z $SWAP_PART ]] || SWAP_PART=$(readlink -f -- "$SWAP_PART")
 else
     require_unmounted "$DISK"
+    DISK_SIZE_MB=$(( $(blockdev --getsize64 "$DISK") / 1024 / 1024 ))
+    (( DISK_SIZE_MB > 260 + 4096 + 16 )) || die 'Disk is too small for EFI and at least 4 GiB of root space.'
+    if [[ -n $ANSWERS_FILE ]]; then
+        # Keep the existing line-based answer format stable. Automation uses
+        # the optional explicit size flags to select a manual layout.
+        if [[ -n $EFI_SIZE_ARG ]]; then
+            PARTITION_LAYOUT=2
+            EFI_SIZE=$EFI_SIZE_ARG
+            ROOT_SIZE=$ROOT_SIZE_ARG
+        else
+            PARTITION_LAYOUT=1
+        fi
+    else
+        echo -e "\n${YELLOW}=== Partition Sizes ===${NC}"
+        echo '1) Use all remaining disk space for ROOT (EFI defaults to 512M)'
+        echo '2) Set EFI and ROOT partition sizes manually (remaining space stays unused)'
+        echo -n 'Choose layout (default: 1): '
+        read -r PARTITION_LAYOUT
+        PARTITION_LAYOUT=${PARTITION_LAYOUT:-1}
+    fi
+    case $PARTITION_LAYOUT in
+        1)
+            EFI_SIZE=512M
+            ROOT_SIZE=remaining
+            (( DISK_SIZE_MB > 512 + 4096 + 16 )) || die 'Disk is too small for 512 MiB EFI and at least 4 GiB of root space.'
+            ;;
+        2)
+            if [[ -z $ANSWERS_FILE ]]; then
+                echo -n 'EFI partition size (default: 512M): '
+                read -r EFI_SIZE
+                EFI_SIZE=${EFI_SIZE:-512M}
+                echo -n 'ROOT partition size (for example 40G): '
+                read -r ROOT_SIZE
+            fi
+            validate_fresh_partition_sizes "$DISK_SIZE_MB" "$EFI_SIZE" "$ROOT_SIZE"
+            EFI_SIZE="$(size_to_mib "$EFI_SIZE")M"
+            ROOT_SIZE="$(size_to_mib "$ROOT_SIZE")M"
+            ;;
+        *) die 'Choose partition layout 1 or 2.' ;;
+    esac
     echo -e "\n${YELLOW}=== GRUB Options ===${NC}"
     echo -e "${YELLOW}--removable writes to EFI/BOOT/BOOTX64.EFI (fallback path).${NC}"
     echo -e "${YELLOW}Recommended for removable disks or problematic UEFI firmware.${NC}"
@@ -311,24 +337,6 @@ else
     fi
 fi
 
-# Detect RAM size for swap default
-RAM_MB=$(free -m | awk '/^Mem:/{print $2}')
-RAM_GB=$(((RAM_MB + 1023) / 1024))
-
-# Calculate swap partition size
-if [[ -z "$SWAP_SIZE_INPUT" ]]; then
-    SWAP_SIZE_MB=$RAM_MB
-else
-    [[ $SWAP_SIZE_INPUT =~ ^([0-9]{1,8})([GgMm]?)$ ]] || die 'Invalid swap size; use a positive number with G or M.'
-    SWAP_SIZE_MB=$((10#${BASH_REMATCH[1]}))
-    [[ ${BASH_REMATCH[2]} == [Mm] ]] || SWAP_SIZE_MB=$((SWAP_SIZE_MB * 1024))
-    (( SWAP_SIZE_MB > 0 )) || die 'Swap size must be positive.'
-fi
-if [[ $DUAL_BOOT != [Yy] ]]; then
-    DISK_SIZE_MB=$(( $(blockdev --getsize64 "$DISK") / 1024 / 1024 ))
-    (( DISK_SIZE_MB > SWAP_SIZE_MB + 512 + 4096 )) || die 'Disk is too small for EFI, swap and at least 4 GiB of root space.'
-fi
-
 echo -e "\n${BOLD}${YELLOW}═══ Configuration Summary ═══${NC}"
 printf "  %-14s %b\n" "Disk" "${YELLOW}$DISK${NC}"
 if [[ $DUAL_BOOT == [Yy] ]]; then
@@ -337,6 +345,8 @@ if [[ $DUAL_BOOT == [Yy] ]]; then
     printf "  %-14s %b\n" "ROOT" "${YELLOW}$ROOT_PART${NC} (will be formatted)"
 else
     printf "  %-14s %b\n" "Mode" "${YELLOW}Fresh install${NC}"
+    printf "  %-14s %b\n" "EFI size" "${YELLOW}$EFI_SIZE${NC}"
+    printf "  %-14s %b\n" "ROOT size" "${YELLOW}$ROOT_SIZE${NC}"
     if [[ $GRUB_REMOVABLE == [Yy] ]]; then
         printf "  %-14s %b\n" "GRUB" "${YELLOW}--removable${NC}"
     else
@@ -350,27 +360,13 @@ printf "  %-14s %b\n" "Locale" "${YELLOW}en_US.UTF-8${NC}"
 if [[ $ADD_ZH_CN == [Yy] ]]; then
     printf "  %-14s %b\n" "zh_CN" "${YELLOW}Yes${NC}"
 fi
-if [[ $DUAL_BOOT == [Yy] && -n "$SWAP_PART" ]]; then
-    printf "  %-14s %b\n" "Swap" "${YELLOW}$SWAP_PART${NC} (preserved)"
-elif [[ $DUAL_BOOT == [Yy] ]]; then
-    printf "  %-14s %b\n" "Swap" "${YELLOW}none (no hibernation)${NC}"
-    GRUB_RESUME=""
-else
-    if [[ -z "$SWAP_SIZE_INPUT" ]]; then
-        printf "  %-14s %b\n" "Swap" "${YELLOW}${RAM_GB}G (auto = RAM size)${NC}"
-    else
-        printf "  %-14s %b\n" "Swap" "${YELLOW}$SWAP_SIZE_INPUT${NC}"
-    fi
-fi
+printf "  %-14s %b\n" "Memory" "${YELLOW}ZRAM (configured by chezmoi)${NC}"
 
 echo ""
 echo -e "  ${RED}─── ⚠ WARNING ───${NC}"
 if [[ $DUAL_BOOT == [Yy] ]]; then
     echo -e "  ${RED}$ROOT_PART will be formatted as Btrfs!${NC}"
     echo -e "  ${YELLOW}$EFI_PART${NC} (EFI, preserved)"
-    if [[ -n "$SWAP_PART" ]]; then
-        echo -e "  ${YELLOW}$SWAP_PART${NC} (swap, preserved including UUID)"
-    fi
 else
     echo -e "  ${RED}$DISK will be COMPLETELY FORMATTED, all data will be LOST!${NC}"
 fi
@@ -423,9 +419,6 @@ if [[ $DUAL_BOOT == [Yy] ]]; then
     echo -e "${GREEN}Btrfs subvolumes created (@ and @home).${NC}"
 
     echo -e "${BLUE}=== Mounting partitions ===${NC}"
-    if [[ -n "$SWAP_PART" ]]; then
-        activate_existing_swap "$SWAP_PART"
-    fi
     mount -t btrfs -o subvol=/@,compress=zstd "$ROOT_PART" /mnt
     mount --mkdir -t btrfs -o subvol=/@home,compress=zstd "$ROOT_PART" /mnt/home
     mount --mkdir "$EFI_PART" /mnt/efi
@@ -440,14 +433,8 @@ else
     echo -e "${YELLOW}Waiting for kernel to reread partition table...${NC}"
     sleep 2
 
-    echo -e "${YELLOW}Creating EFI partition (512MB)...${NC}"
-    sgdisk -n 1:0:+512M -t 1:ef00 -c 1:"EFI" "$DISK"
-
-    echo -e "${YELLOW}Creating SWAP partition (${SWAP_SIZE_MB}M)...${NC}"
-    sgdisk -n "2:0:+${SWAP_SIZE_MB}M" -t 2:8200 -c 2:"SWAP" "$DISK"
-
-    echo -e "${YELLOW}Creating ROOT partition...${NC}"
-    sgdisk -n 3:0:0 -t 3:8300 -c 3:"ROOT" "$DISK"
+    echo -e "${YELLOW}Creating EFI (${EFI_SIZE}) and ROOT (${ROOT_SIZE}) partitions...${NC}"
+    create_fresh_partitions "$DISK" "$EFI_SIZE" "$ROOT_SIZE"
 
     partprobe "$DISK"
     udevadm settle
@@ -460,25 +447,20 @@ else
     mkfs.fat -F32 "$DISK1"
     echo -e "${GREEN}EFI partition formatted.${NC}"
 
-    echo -e "${YELLOW}Formatting SWAP partition...${NC}"
-    mkswap "$DISK2"
-    echo -e "${GREEN}SWAP partition formatted.${NC}"
-
     echo -e "${YELLOW}Formatting ROOT partition as Btrfs...${NC}"
-    mkfs.btrfs -f "$DISK3"
+    mkfs.btrfs -f "$DISK2"
     echo -e "${GREEN}ROOT partition formatted.${NC}"
 
     echo -e "${YELLOW}Creating Btrfs subvolumes...${NC}"
-    mount -t btrfs "$DISK3" /mnt
+    mount -t btrfs "$DISK2" /mnt
     btrfs subvolume create /mnt/@
     btrfs subvolume create /mnt/@home
     umount /mnt
     echo -e "${GREEN}Btrfs subvolumes created (@ and @home).${NC}"
 
     echo -e "${BLUE}=== Mounting partitions ===${NC}"
-    swapon "$DISK2"
-    mount -t btrfs -o subvol=/@,compress=zstd "$DISK3" /mnt
-    mount --mkdir -t btrfs -o subvol=/@home,compress=zstd "$DISK3" /mnt/home
+    mount -t btrfs -o subvol=/@,compress=zstd "$DISK2" /mnt
+    mount --mkdir -t btrfs -o subvol=/@home,compress=zstd "$DISK2" /mnt/home
     mount --mkdir "$DISK1" /mnt/efi
 
 fi
@@ -494,11 +476,7 @@ pacstrap -K /mnt base linux-lts linux-zen linux-firmware btrfs-progs \
     "${DUAL_PKGS[@]}" --noconfirm
 
 echo -e "${GREEN}=== Generating fstab ===${NC}"
-if [[ $DUAL_BOOT == [Yy] ]]; then
-    write_install_fstab /mnt "${SWAP_PART:-}"
-else
-    write_install_fstab /mnt "$DISK2"
-fi
+write_install_fstab /mnt
 
 echo -e "\n${BOLD}${BLUE}─── System Config ───${NC}"
 echo -e "${GREEN}=== Configuring system ===${NC}"
@@ -545,32 +523,8 @@ else
 fi
 echo -e "${GREEN}GRUB installed.${NC}"
 
-echo -e "\n${BOLD}${BLUE}─── Memory & Swap ───${NC}"
-echo -e "${YELLOW}Resolving swap partition...${NC}"
-udevadm settle
-if [[ $DUAL_BOOT == [Yy] && -n "$SWAP_PART" ]]; then
-    SWAP_UUID=$(blkid -s UUID -o value "$SWAP_PART")
-    GRUB_RESUME="resume=UUID=$SWAP_UUID"
-    echo -e "Swap partition: ${YELLOW}$SWAP_PART (UUID: $SWAP_UUID)${NC}"
-elif [[ $DUAL_BOOT == [Yy] ]]; then
-    echo -e "${YELLOW}No swap partition, hibernation disabled.${NC}"
-    GRUB_RESUME=""
-else
-    SWAP_UUID=$(blkid -s UUID -o value "$DISK2")
-    GRUB_RESUME="resume=UUID=$SWAP_UUID"
-    echo -e "Swap partition: ${YELLOW}$DISK2 (UUID: $SWAP_UUID)${NC}"
-fi
-echo -e "${GREEN}Swap partition resolved.${NC}"
-
 echo -e "\n${BOLD}${BLUE}─── Kernel & Boot Params ───${NC}"
 echo -e "${YELLOW}Configuring GRUB parameters...${NC}"
-if [[ -n $GRUB_RESUME ]]; then
-    # Keep the distribution defaults; only add the disk resume target.
-    arch-chroot /mnt /bin/bash -e -s -- "$GRUB_RESUME" <<'CHROOT'
-source /etc/default/grub
-printf 'GRUB_CMDLINE_LINUX_DEFAULT=%q\n' "${GRUB_CMDLINE_LINUX_DEFAULT:-} $1" >> /etc/default/grub
-CHROOT
-fi
 if [[ $DUAL_BOOT == [Yy] ]]; then
     sed -i '/^GRUB_DISABLE_OS_PROBER=/d' /mnt/etc/default/grub
     printf 'GRUB_DISABLE_OS_PROBER=false\n' >> /mnt/etc/default/grub
@@ -581,10 +535,9 @@ echo -e "${YELLOW}Generating GRUB configuration...${NC}"
 arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
 echo -e "${GREEN}GRUB configuration generated.${NC}"
 
-echo -e "${YELLOW}Adding resume hook and rebuilding initramfs...${NC}"
-configure_resume_hook /mnt/etc/mkinitcpio.conf "$GRUB_RESUME"
+echo -e "${YELLOW}Rebuilding initramfs...${NC}"
 arch-chroot /mnt mkinitcpio -P
-echo -e "${GREEN}Initramfs rebuilt with resume support.${NC}"
+echo -e "${GREEN}Initramfs rebuilt.${NC}"
 
 echo -e "${YELLOW}Enabling NetworkManager...${NC}"
 arch-chroot /mnt systemctl enable NetworkManager

@@ -36,7 +36,7 @@ for username in root nobody daemon ftp systemd-network wheel audio -invalid 'has
 done
 test_getent_failure=1 reject validate_install_username testuser
 username_line=$(awk '/^validate_install_username "\$USERNAME"/ { print NR }' "$repo_dir/archinstall.sh")
-first_format_line=$(awk '/^[[:space:]]*(mkfs\.|sgdisk[[:space:]])/ { print NR; exit }' "$repo_dir/archinstall.sh")
+first_format_line=$(awk '/^[[:space:]]*(mkfs\.|sgdisk[[:space:]]--zap)/ { print NR; exit }' "$repo_dir/archinstall.sh")
 [[ -n $username_line && $username_line -lt $first_format_line ]] || fail 'Username check must precede formatting.'
 unset -f getent
 printf 'PASS: user and group collisions and NSS errors are rejected before formatting\n'
@@ -61,7 +61,7 @@ readlink() {
     esac
 }
 require_partition() {
-    [[ $1 == /dev/testdisk[123] ]] || die 'Not a test partition.'
+    [[ $1 == /dev/testdisk[12] ]] || die 'Not a test partition.'
 }
 lsblk() {
     case $2 in
@@ -69,22 +69,39 @@ lsblk() {
         FSTYPE)
             case $3 in
                 /dev/testdisk1) printf 'vfat\n' ;;
-                /dev/testdisk3) printf '%s\n' "${test_swap_type:-swap}" ;;
                 *) printf 'btrfs\n' ;;
             esac ;;
         MOUNTPOINTS) printf '%s\n' "${test_mounts:-}" ;;
         *) return 1 ;;
     esac
 }
-validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2 /dev/testdisk3
-validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2 ''
-reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/efi-alias ''
-reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2 /dev/testdisk2
-reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk ''
-test_parent=otherdisk reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2 ''
-test_swap_type=ext4 reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2 /dev/testdisk3
-test_mounts=/mnt reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2 ''
+validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2
+reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/efi-alias
+reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk
+test_parent=otherdisk reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2
+test_mounts=/mnt reject validate_dual_partitions /dev/testdisk /dev/testdisk1 /dev/testdisk2
 printf 'PASS: distinct partitions, aliases, parent disk, filesystem and mount checks\n'
+
+[[ $(size_to_mib 512M) == 512 ]] || fail 'MiB partition size conversion failed.'
+[[ $(size_to_mib 4G) == 4096 ]] || fail 'GiB partition size conversion failed.'
+reject size_to_mib 512
+validate_fresh_partition_sizes 102400 512M 40G
+reject validate_fresh_partition_sizes 102400 128M 40G
+reject validate_fresh_partition_sizes 102400 512M 2G
+reject validate_fresh_partition_sizes 4500 512M 4G
+reject size_to_mib 1T
+printf 'PASS: manual partition sizes validate units, minimum sizes and disk capacity\n'
+
+sgdisk() { printf '%s\n' "$*" >> "$test_dir/partition-commands"; }
+create_fresh_partitions /dev/testdisk 512M remaining
+grep -Fxq -- '-n 1:0:+512M -t 1:ef00 -c 1:EFI /dev/testdisk' "$test_dir/partition-commands" || fail 'EFI partition command is incorrect.'
+grep -Fxq -- '-n 2:0:0 -t 2:8300 -c 2:ROOT /dev/testdisk' "$test_dir/partition-commands" || fail 'Remaining-space ROOT command is incorrect.'
+: > "$test_dir/partition-commands"
+create_fresh_partitions /dev/testdisk 768M 40960M
+grep -Fxq -- '-n 1:0:+768M -t 1:ef00 -c 1:EFI /dev/testdisk' "$test_dir/partition-commands" || fail 'Manual EFI partition command is incorrect.'
+grep -Fxq -- '-n 2:0:+40960M -t 2:8300 -c 2:ROOT /dev/testdisk' "$test_dir/partition-commands" || fail 'Manual ROOT partition command is incorrect.'
+unset -f sgdisk
+printf 'PASS: default and manual layouts generate the expected partition commands\n'
 
 arch-chroot() {
     [[ $1 == /test-root && $2 == chpasswd ]] || fail 'Unexpected password command.'
@@ -115,18 +132,6 @@ grep -q -- '--boot-directory=/efi' "$test_dir/boot-success"
 grep -q -- 'ln -s /efi/grub /boot/grub' "$test_dir/boot-success"
 printf 'PASS: bootloader directory selection for both install modes\n'
 
-swapon() {
-    if [[ $1 == --show=NAME ]]; then
-        printf '%s\n' "${test_active_swap:-}"
-    else
-        printf '%s\n' "$1" >> "$test_dir/swap-enabled"
-    fi
-}
-activate_existing_swap /dev/testdisk3
-test_active_swap=/dev/testdisk3 activate_existing_swap /dev/testdisk3
-[[ $(wc -l < "$test_dir/swap-enabled") == 1 ]] || fail 'Active swap enabled twice.'
-printf 'PASS: existing swap is activated without formatting or duplicate activation\n'
-
 findmnt() { printf '%s\n' "${test_mount_targets:-/}"; }
 mkdir "$test_dir/target"
 require_empty_install_target "$test_dir/target"
@@ -139,25 +144,10 @@ mkdir -p "$test_dir/newroot/etc"
 genfstab() {
     printf 'UUID=root / btrfs defaults 0 0\nUUID=unrelated none swap defaults 0 0\n'
 }
-blkid() { printf '1234-abcd\n'; }
-write_install_fstab "$test_dir/newroot" /dev/testdisk3
+write_install_fstab "$test_dir/newroot"
 grep -q '^UUID=root / btrfs' "$test_dir/newroot/etc/fstab"
-grep -q '^UUID=1234-abcd none swap' "$test_dir/newroot/etc/fstab"
 ! grep -q unrelated "$test_dir/newroot/etc/fstab"
-write_install_fstab "$test_dir/newroot" ''
 ! grep -q swap "$test_dir/newroot/etc/fstab"
-printf 'PASS: fstab includes only the explicitly selected swap\n'
-
-printf 'HOOKS=(base udev block filesystems fsck)\n' > "$test_dir/mkinitcpio.conf"
-configure_resume_hook "$test_dir/mkinitcpio.conf" resume=UUID=1234-abcd
-grep -q 'block resume filesystems fsck)' "$test_dir/mkinitcpio.conf"
-bash -n "$test_dir/mkinitcpio.conf"
-configure_resume_hook "$test_dir/mkinitcpio.conf" resume=UUID=1234-abcd
-[[ $(grep -o resume "$test_dir/mkinitcpio.conf" | wc -l) == 1 ]]
-printf 'HOOKS=(base systemd block filesystems)\n' > "$test_dir/mkinitcpio.conf"
-configure_resume_hook "$test_dir/mkinitcpio.conf" resume=UUID=1234-abcd
-! grep -q resume "$test_dir/mkinitcpio.conf"
-printf 'HOOKS=(base udev filesystems)\n' > "$test_dir/mkinitcpio.conf"
-configure_resume_hook "$test_dir/mkinitcpio.conf" resume=UUID=1234-abcd
-bash -n "$test_dir/mkinitcpio.conf"
-printf 'PASS: resume hook works for busybox, is idempotent, and preserves systemd initramfs\n'
+printf 'PASS: fstab filters all swap entries for ZRAM-only installs\n'
+! grep -qE 'mkswap|swapon|resume=UUID|DISK3|SWAP_SIZE' "$repo_dir/archinstall.sh"
+printf 'PASS: installer contains no disk swap or resume setup\n'
