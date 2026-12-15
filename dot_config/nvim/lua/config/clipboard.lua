@@ -16,6 +16,8 @@ local keymap = vim.keymap
 -- 系统剪贴板 + 黑洞寄存器
 -- 由 keymaps.lua 显式调用
 local function setup_system_clipboard()
+	-- 显式保留原生 Ctrl+a，避免 which-key 接管前缀后把 Ctrl+c 当作取消。
+	keymap.set("n", "<C-a>", "<C-a>", { desc = "数字加一" })
 	keymap.set("n", "<C-x>", '"+dd', { desc = "Ctrl+x：剪切当前行到系统剪贴板" })
 	keymap.set("n", "<C-c>", '"+yy', { desc = "Ctrl+c：复制当前行到系统剪贴板" })
 	keymap.set("n", "<C-a><C-c>", 'gg"+yG``', { desc = "Ctrl+a+Ctrl+c：复制全部到系统剪贴板" })

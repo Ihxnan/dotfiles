@@ -1,3 +1,57 @@
+local function colors()
+    local palette = require("config.editor_ui").colors
+    for _, group in ipairs({ "NoiceCmdlinePopup", "NoicePopupmenu" }) do
+        vim.api.nvim_set_hl(0, group, { bg = "NONE", fg = palette.text })
+    end
+    vim.api.nvim_set_hl(0, "NoicePopupmenuSelected", { bg = "#283457", fg = palette.text })
+    vim.api.nvim_set_hl(0, "NoicePopupmenuBorder", { bg = "NONE", fg = palette.blue })
+    for kind, fg in pairs({
+        Cmdline = palette.blue, SearchDown = palette.cyan, SearchUp = palette.purple,
+        Lua = palette.blue, Filter = "#ff9e64", Help = palette.gold,
+    }) do
+        for _, prefix in ipairs({ "Icon", "PopupBorder", "PopupTitle" }) do
+            vim.api.nvim_set_hl(0, "NoiceCmdline" .. prefix .. kind, { fg = fg, bg = "NONE" })
+        end
+    end
+end
+
+local function layout(views)
+    local width = math.max(1, math.min(80, math.floor(vim.o.columns * 0.8), vim.o.columns - 4))
+    local center = math.floor((vim.o.lines - 1) / 2)
+    local menu = views.cmdline_popupmenu
+    views.cmdline_popup.size.width = width
+    views.cmdline_popup.position = { row = center, col = math.floor((vim.o.columns - width) / 2) }
+    local search_width = math.min(width, 56, math.floor(vim.o.columns * 0.55))
+    views.search_bar.size = { width = search_width }
+    views.search_bar.position = { row = math.max(1, vim.o.lines - 3), col = math.floor((vim.o.columns - search_width) / 2) }
+    menu.size.width = width
+    menu.position.row = center + 3
+    menu.size.max_height = math.max(1, math.min(8, vim.o.lines - menu.position.row - 2))
+end
+
+local function resize()
+    local config = require("noice.config")
+    if not config.is_running() then return end
+    local views = config.options.views
+    layout(views)
+    -- Noice caches each command format's view when it builds its routes.
+    for view in pairs(require("noice.message.router").get_views()) do
+        local opts = view._view_opts
+        if opts.view == "cmdline_popup" or opts.view == "cmdline_input" or opts.view == "search_bar" then
+            local target = opts.view == "search_bar" and views.search_bar or views.cmdline_popup
+            opts.size.width = target.size.width
+            opts.position = vim.deepcopy(target.position)
+            if view._visible then view:display() end
+        end
+    end
+    local popup = require("noice.ui.popupmenu")
+    if popup.state.visible and popup.state.grid == -1 then
+        -- Recreate the separate scrollbar at the new menu coordinates.
+        popup.backend.on_hide()
+        popup.backend.on_show(popup.state)
+    end
+end
+
 return {
     {
         "folke/noice.nvim",
@@ -15,28 +69,27 @@ return {
                 enabled = true,
                 view = "cmdline_popup",
                 format = {
-                    cmdline = { pattern = "^:", icon = "", lang = "vim" },
-                    search_down = { kind = "search", pattern = "^/", icon = " ", lang = "regex" },
-                    search_up = { kind = "search", pattern = "^%?", icon = " ", lang = "regex" },
+                    cmdline = { title = " Command " },
+                    search_down = { kind = "searchDown", title = " Search ↓ ", view = "search_bar" },
+                    search_up = { kind = "searchUp", title = " Search ↑ ", view = "search_bar" },
                     filter = { pattern = "^:%s*!", icon = "$", lang = "bash" },
-                    lua = { pattern = "^:%s*lua%s+", icon = "", lang = "lua" },
-                    help = { pattern = "^:%s*h%s+", icon = "" },
+                    lua = { title = " Lua " },
+                    help = { icon = "" },
                 },
             },
-            -- Noice 负责显示补全菜单；补全内容由 Neovim/Blink 提供。
             popupmenu = { enabled = true, backend = "nui" },
             views = {
                 cmdline_popup = {
-                    position = { row = "50%", col = "50%" },
-                    -- Scale with the editor width so narrow terminals do not clip the popup.
-                    size = { width = "70%", min_width = 1, height = "auto" },
+                    size = { min_width = 1, height = "auto" },
+                    win_options = { winhighlight = { NormalFloat = "NoiceCmdlinePopup" } },
                 },
-                popupmenu = {
+                search_bar = { view = "cmdline_popup" },
+                cmdline_popupmenu = {
                     relative = "editor",
-                    position = { row = 8, col = "50%" },
-                    size = { width = "70%", min_width = 1, height = 10 },
+                    position = { col = "50%" },
+                    size = { height = "auto" },
+                    win_options = { winhighlight = { NormalFloat = "NoicePopupmenu" } },
                     border = { style = "rounded", padding = { 0, 1 } },
-                    win_options = { winhighlight = { Normal = "Normal", FloatBorder = "DiagnosticInfo" } },
                 },
             },
             messages = { enabled = true, view = "notify", view_error = "notify" },
@@ -45,11 +98,17 @@ return {
         config = function(_, opts)
             require("notify").setup({
                 background_colour = "#000000",
-                max_width = 50,
+                minimum_width = 10,
+                max_width = function() return math.max(1, math.min(50, math.floor(vim.o.columns * 0.65))) end,
                 max_height = 20,
                 top_down = false,
             })
+            layout(opts.views)
             require("noice").setup(opts)
+            colors()
+            local group = vim.api.nvim_create_augroup("CommandPalette", { clear = true })
+            vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = colors })
+            vim.api.nvim_create_autocmd("VimResized", { group = group, callback = resize })
             vim.opt.wildmode = "longest:full,full"
             vim.opt.wildignorecase = true
         end,
