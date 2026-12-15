@@ -74,8 +74,7 @@
             "",
             "$1int init = [] { return cin >> t, 0; }();",
             "",
-            "void solve()",
-            "{",
+            "void solve() {",
             "    $0",
             "}"
         ],
@@ -87,12 +86,10 @@
             "#include <ihxnan>",
             "#include <Generator>",
             "",
-            "void solve()",
-            "{",
+            "void solve() {",
             "    int t = g.rd(1, 1);",
             "    cout << t << endl;",
-            "    while (t--)",
-            "    {",
+            "    while (t--) {",
             "        $0",
             "    }",
             "}"
@@ -107,8 +104,7 @@
             "",
             "int a, b, c, d, m, n, r, s, t, u, v, w, x, y, z;",
             "",
-            "int main(int argc, char *argv[])",
-            "{",
+            "int main(int argc, char *argv[]) {",
             "    ifstream in(argv[1]);",
             "    ifstream ia(argv[2]);",
             "    ifstream it(argv[3]);",
@@ -121,15 +117,10 @@
     },
     "UNDEF": {
         "prefix": "udf",
-        "body": [
-            "#undef cin",
-            "#undef cout"
-        ]
+        "body": ["#undef cin", "#undef cout"]
     },
     "INIT": {
         "prefix": "init",
-        "body": [
-            "int init = [] { return cin >> t, 0; }();"
-        ]
+        "body": ["int init = [] { return cin >> t, 0; }();"]
     }
 }
