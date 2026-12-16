@@ -8,7 +8,8 @@ function M.prepare()
     vim.g.python3_host_prog = M.environment .. "/bin/python"
     local bin = M.environment .. "/bin"
     if not vim.list_contains(vim.split(vim.env.PATH or "", ":", { plain = true }), bin) then
-        vim.env.PATH = bin .. ":" .. (vim.env.PATH or "")
+        -- Expose jupytext without replacing the user's python3 and pip for Mason.
+        vim.env.PATH = (vim.env.PATH or "") .. ":" .. bin
     end
 end
 
@@ -325,7 +326,20 @@ function M.setup_jupytext(opts)
         local absolute = vim.fs.normalize(vim.fn.fnamemodify(filename, ":p"))
         return cache .. "/" .. vim.fn.sha256(absolute) .. "." .. extension
     end
-    require("jupytext").setup(opts)
+    -- Only jupytext.nvim's setup still uses the legacy table validation API.
+    local setup = require("jupytext").setup
+    local env = getfenv(setup)
+    local function validate(spec, ...)
+        if type(spec) ~= "table" then return vim.validate(spec, ...) end
+        for name, args in pairs(spec) do
+            vim.validate(name, args[1], args[2], args[3])
+        end
+    end
+    local api = setmetatable({ validate = validate }, { __index = vim })
+    setfenv(setup, setmetatable({ vim = api }, { __index = env }))
+    local ok, err = pcall(setup, opts)
+    setfenv(setup, env)
+    if not ok then error(err, 0) end
 end
 
 return M
