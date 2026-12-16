@@ -186,7 +186,9 @@ chezmoi 命名规则：
 - `dot_config/niri/`：niri 主配置、dms 快捷键、脚本
 - `dot_config/niri/scripts/`：`niri-binds`、`niri-force-kill-window`、`niri-pick`、`niri_tilemod.py`、`screenshot-sound.sh`
 - `dot_config/niri/tilemod_config.toml` 与 `dot_config/systemd/user/niri-tilemod.service`：自动平铺参数和正式用户服务
-- `dot_config/dms/`：DMS 插件；DMS 运行时生成的 niri 片段并非都由本仓库管理
+- `dot_config/dms/settings.json`：Dux/DMS 设置界面的通用设置；在 Dux 中修改后用 `chezmoi re-add ~/.config/dms/settings.json` 更新仓库副本
+- `dot_config/dms/plugins/weBlurBackdrop/`：已有的自定义插件；其他插件及其 `plugin_settings.json` 由用户在新系统自行安装和设置，`monitors.json` 留给本机生成
+- DMS 运行时生成的 `~/.config/niri/dms/` 片段并非都由本仓库管理
 - `dot_config/nvim/`：Neovim 配置，插件定义在 `lua/plugins/`
 - `dot_config/yazi/`、`dot_config/btop/`、`dot_config/cava/`：TUI 工具配置
 - `dot_config/fish/`、`dot_config/fcitx5/`、`dot_config/kitty/`、`dot_config/alacritty/`：shell、输入法与终端
