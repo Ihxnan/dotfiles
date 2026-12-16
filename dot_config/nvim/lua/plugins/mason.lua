@@ -37,6 +37,7 @@ return {
                 "html-lsp",
                 "css-lsp",
                 "json-lsp",
+                "mmdc",              -- Snacks 的 Mermaid 图片渲染
 
                 -- 构建系统
                 "cmakelang",          -- 提供 cmake-format 命令（Mason 包名不同）

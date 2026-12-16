@@ -6,6 +6,10 @@ return {
 		"folke/snacks.nvim",
 		priority = 1000,
 		config = function(_, opts)
+			-- Use system Chromium when npm skips Puppeteer's browser download.
+			if not vim.env.PUPPETEER_EXECUTABLE_PATH and vim.fn.executable("chromium") == 1 then
+				vim.env.PUPPETEER_EXECUTABLE_PATH = vim.fn.exepath("chromium")
+			end
 			require("snacks").setup(opts)
 			-- Prewarm only for an interactive dashboard startup, not file editing.
 			if vim.fn.argc() == 0 and #vim.api.nvim_list_uis() > 0 then
