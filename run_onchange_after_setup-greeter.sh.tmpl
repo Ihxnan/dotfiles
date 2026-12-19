@@ -48,6 +48,54 @@ elif ! cmp -s -- "$staging" "$config"; then
   fi
   install -m 644 -- "$staging" "$config"
 fi
+# Unlock the login keyring with the password supplied to greetd.
+pam="$root_dir/etc/pam.d/greetd"
+[[ -f $pam ]]
+python3 - "$pam" <<'PAM_SETUP'
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+
+path = Path(sys.argv[1])
+original = path.read_text()
+lines = original.splitlines(keepends=True)
+rules = {
+    "auth": "auth       optional    pam_gnome_keyring.so\n",
+    "session": "session    optional    pam_gnome_keyring.so auto_start\n",
+}
+anchors = {
+    "auth": ["auth", "include", "system-local-login"],
+    "session": ["session", "include", "system-local-login"],
+}
+filtered = [line for line in lines if line.split() not in (
+    ["auth", "optional", "pam_gnome_keyring.so"],
+    ["session", "optional", "pam_gnome_keyring.so", "auto_start"],
+)]
+for kind in rules:
+    matches = [i for i, line in enumerate(filtered) if line.split() == anchors[kind]]
+    if len(matches) != 1:
+        raise SystemExit(f"Expected one {kind} include system-local-login in {path}")
+    filtered.insert(matches[0] + 1, rules[kind])
+updated = "".join(filtered)
+if updated != original:
+    backup = path.with_name(path.name + ".pre-chezmoi")
+    if not backup.exists():
+        import shutil
+        shutil.copy2(path, backup)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".greetd-pam-")
+    try:
+        with os.fdopen(fd, "w") as output:
+            output.write(updated)
+        metadata = path.stat()
+        os.chmod(temporary, stat.S_IMODE(metadata.st_mode))
+        os.chown(temporary, metadata.st_uid, metadata.st_gid)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+PAM_SETUP
 # Switch the boot login manager without stopping the current login session.
 manager="$root_dir/etc/systemd/system/display-manager.service"
 if [[ -L $manager ]]; then

@@ -42,7 +42,7 @@ chezmoi 负责桌面/开发软件、第三方仓库与签名密钥、AUR 字体�
 
 Arch 系完整恢复还会写入 Chromium 托管策略，联网启动 Chromium 时从 Chrome Web Store 自动安装 Vimium C、Competitive Companion、Carrot、CF Analytics 和 Tampermonkey。托管安装的扩展不能在浏览器中单独禁用或卸载；要停止强制安装，需先从仓库移除该设置钩子，再删除 `/etc/chromium/policies/managed/chezmoi-extensions.json` 并重启浏览器，否则下次 apply 会重建策略。可在 `chrome://policy` 检查策略是否生效。下载依赖能访问 `clients2.google.com`。
 
-应用完成后重启，通过 Dux Greeter 图形登录界面选择 niri 会话。chezmoi 从 AUR 安装 `dux-greeter-bin`，写入 greetd 配置并启用开机登录；切换登录管理器只在下次启动生效，不中断当前桌面。原 greetd 配置首次覆盖前备份为 `/etc/greetd/config.toml.pre-chezmoi`。也可在本地 TTY 执行 `niri-session` 启动桌面。登录界面主题同步可在桌面中执行 `dms-greeter sync`（[上游文档](https://duxlabs.dev/docs/dms-greeter/installation)）。首次启动前缺少的 DMS 动态配置允许暂时跳过；安装后的兼容检查会验证 niri 配置，并按当前 niri 支持情况启用模糊和 supertab。虚拟机需要提供 niri 支持的图形加速；仅有软件 EGL 的虚拟显卡可能无法从 TTY 显示桌面。实际验证记录见 [KVM 验证记录](tests/KVM-validation.md)。
+应用完成后重启，通过 Dux Greeter 图形登录界面选择 niri 会话。chezmoi 从 AUR 安装 `dux-greeter-bin`，写入 greetd 配置并启用开机登录；切换登录管理器只在下次启动生效，不中断当前桌面。原 greetd 配置首次覆盖前备份为 `/etc/greetd/config.toml.pre-chezmoi`。设置钩子还会在 `/etc/pam.d/greetd` 的登录规则后加入 GNOME Keyring 自动解锁规则，首次修改前备份为 `/etc/pam.d/greetd.pre-chezmoi`；使用与登录密码相同的密钥环密码，并在下次登录后生效。也可在本地 TTY 执行 `niri-session` 启动桌面。登录界面主题同步可在桌面中执行 `dms-greeter sync`（[上游文档](https://duxlabs.dev/docs/dms-greeter/installation)）。首次启动前缺少的 DMS 动态配置允许暂时跳过；安装后的兼容检查会验证 niri 配置，并按当前 niri 支持情况启用模糊和 supertab。虚拟机需要提供 niri 支持的图形加速；仅有软件 EGL 的虚拟显卡可能无法从 TTY 显示桌面。实际验证记录见 [KVM 验证记录](tests/KVM-validation.md)。
 
 ### 应用个人配置
 
