@@ -29,13 +29,9 @@ bash "$test_dir/setup.sh" "$test_dir/root"
 grep -q -- '--root=.* enable chezmoi-disable-zswap.service' "$SETUP_TEST_LOG"
 ! grep -q '^start ' "$SETUP_TEST_LOG"
 grep -q '^zram-size = ram$' "$test_dir/root/etc/systemd/zram-generator.conf.d/90-chezmoi.conf"
-dns_config="$test_dir/root/etc/NetworkManager/conf.d/90-chezmoi-dns.conf"
-grep -Fxq '[global-dns-domain-*]' "$dns_config"
-grep -Fxq 'servers=1.1.1.1,1.0.0.1' "$dns_config"
 unit="$test_dir/root/etc/systemd/system/chezmoi-disable-zswap.service"
 grep -q '^Before=systemd-zram-setup@zram0.service swap.target$' "$unit"
 cp -p "$unit" "$test_dir/unit.before"
-cp -p "$dns_config" "$test_dir/dns.before"
 printf 'PASS: offline configuration defers activation until boot\n'
 
 mkdir -p "$test_dir/root/run/systemd/system"
@@ -44,8 +40,6 @@ SETUP_TEST_ACTIVE=0 bash "$test_dir/setup.sh" "$test_dir/root"
 ! grep -Eq '^(start|restart) ' "$SETUP_TEST_LOG"
 [[ $(stat -c %Y "$unit") == $(stat -c %Y "$test_dir/unit.before") ]]
 cmp "$test_dir/unit.before" "$unit"
-cmp "$test_dir/dns.before" "$dns_config"
-[[ $(stat -c %Y "$dns_config") == $(stat -c %Y "$test_dir/dns.before") ]]
 cmp "$test_dir/grub.before" "$test_dir/root/etc/default/grub"
 printf 'PASS: repeat setup preserves active ZRAM, existing files and boot options\n'
 

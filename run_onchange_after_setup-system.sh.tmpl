@@ -46,19 +46,11 @@ RemainAfterExit=yes
 WantedBy=swap.target
 UNIT
 
-zram_changed=$changed
-changed=0
-write_config "$root_dir/etc/NetworkManager/conf.d/90-chezmoi-dns.conf" <<'DNS'
-[global-dns-domain-*]
-servers=1.1.1.1,1.0.0.1
-DNS
-dns_changed=$changed
-
 if [[ -d $root_dir/run/systemd/system ]]; then
   systemctl daemon-reload
   systemctl enable --now chezmoi-disable-zswap.service
   if systemctl is-active --quiet systemd-zram-setup@zram0.service; then
-    if (( zram_changed )); then
+    if (( changed )); then
       echo "==> ZRAM 已在使用，新参数将在下次启动生效"
     fi
   else
@@ -67,9 +59,6 @@ if [[ -d $root_dir/run/systemd/system ]]; then
 else
   systemctl --root="${root_dir:-/}" enable chezmoi-disable-zswap.service
   echo "==> systemd 未运行，ZRAM 配置将在下次启动生效"
-fi
-if [[ -z $root_dir ]] && (( dns_changed )) && systemctl is-active --quiet NetworkManager.service; then
-  nmcli general reload conf,dns-rc
 fi
 SYSTEM_SETUP
 {{- end }}
