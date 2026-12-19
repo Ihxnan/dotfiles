@@ -38,7 +38,7 @@ ISO 阶段不再安装 `base-devel`、Neovim、内核头文件、paru 或 ZRAM�
 chezmoi init ihxnan --apply
 ```
 
-chezmoi 负责桌面/开发软件、第三方仓库与签名密钥、AUR 字体及构建依赖、服务、个人配置和 ZRAM。它不会重新分区或重装引导器。`archinstall.sh` 与根目录测试被部署忽略，不会复制到用户主目录。
+chezmoi 负责桌面/开发软件、第三方仓库与签名密钥、AUR 字体及构建依赖、服务、个人配置、ZRAM 和 Cloudflare DNS。它不会重新分区或重装引导器。`archinstall.sh` 与根目录测试被部署忽略，不会复制到用户主目录。
 
 应用完成后重启，通过 Dux Greeter 图形登录界面选择 niri 会话。chezmoi 从 AUR 安装 `dux-greeter-bin`，写入 greetd 配置并启用开机登录；切换登录管理器只在下次启动生效，不中断当前桌面。原 greetd 配置首次覆盖前备份为 `/etc/greetd/config.toml.pre-chezmoi`。也可在本地 TTY 执行 `niri-session` 启动桌面。登录界面主题同步可在桌面中执行 `dms-greeter sync`（[上游文档](https://duxlabs.dev/docs/dms-greeter/installation)）。首次启动前缺少的 DMS 动态配置允许暂时跳过；安装后的兼容检查会验证 niri 配置，并按当前 niri 支持情况启用模糊和 supertab。虚拟机需要提供 niri 支持的图形加速；仅有软件 EGL 的虚拟显卡可能无法从 TTY 显示桌面。实际验证记录见 [KVM 验证记录](tests/KVM-validation.md)。
 
@@ -136,7 +136,7 @@ chezmoi 命名规则：
 ├── .chezmoidata/packages.yaml                      # 包清单、服务、用户组
 ├── archinstall.sh                                 # Arch ISO 基础安装入口，不部署
 ├── run_onchange_after_install-packages.sh.tmpl     # 装包与系统初始化
-├── run_onchange_after_setup-system.sh.tmpl         # 装包后配置 ZRAM / Zswap
+├── run_onchange_after_setup-system.sh.tmpl         # 装包后配置 ZRAM / Zswap 与 Cloudflare DNS
 ├── run_onchange_after_symlink-hpp.sh.tmpl          # 刷新 /usr/local/include 头文件链接
 ├── dot_agents/                                     # agent skills，安装到 ~/.agents
 ├── dot_config/                                     # 各应用配置
@@ -171,6 +171,9 @@ chezmoi 命名规则：
   - 在装包之后配置 ZRAM：容量等于内存、Zstd 压缩、swap 优先级 100
   - 用 systemd 服务在 ZRAM 创建前关闭 Zswap；不配置磁盘 swap 或休眠恢复
   - 已启用的 ZRAM 不会重启，新参数下次启动生效；容器中只写入配置并启用服务，重启后生效
+  - 写入 `/etc/NetworkManager/conf.d/90-chezmoi-dns.conf`，全局使用 Cloudflare DNS `1.1.1.1` / `1.0.0.1`，重启及新增 Wi-Fi/有线连接后仍有效，无需保存本机 SSID
+  - 脚本执行且 NetworkManager 正在运行时，通过 `nmcli general reload conf,dns-rc` 生效；未运行时在服务启动后生效，不重启网络服务
+  - 全局 DNS 会覆盖各连接（包括 VPN）提供的 DNS 和搜索域；需要访问内网域名时，应调整或移除该全局配置。此设置使用普通 DNS，不启用 DoH/DoT，也不安装 `cloudflared`
 - `dot_config/paru/paru.conf` 与各 shell / `environment.d` 配置
   - chezmoi 管理 paru 的 `BottomUp` 和 `EDITOR=nvim`；桌面环境变量重新登录后生效
 - `run_onchange_after_setup-user-directories.sh.tmpl`
@@ -340,7 +343,7 @@ uv run --offline --no-project --no-cache python -B \
 
 1. **替换 `$HOME` 下的受管文件**。先检查差异并备份或 `re-add` 要保留的本机修改；chezmoi 可能提示覆盖冲突，但不应将其当作备份工具。
 2. **`symlink.py -c`** —— 清理 `/usr/local/include` 顶层指向本模板目录的 `.hpp` 链接；保留其他链接，遇到同名普通文件或无关链接时拒绝覆盖。目标名称去掉 `.hpp` 后缀，例如 `contest.hpp` 对应 `/usr/local/include/contest`。
-3. **修改系统配置** —— 装包脚本会追加 `/etc/pacman.conf` 仓库、导入并签名 GPG key、执行 `pacman -Syu`、启用服务、修改用户组。
+3. **修改系统配置** —— 装包脚本会追加 `/etc/pacman.conf` 仓库、导入并签名 GPG key、执行 `pacman -Syu`、启用服务、修改用户组；系统设置脚本还会配置 ZRAM / Zswap 与 NetworkManager 全局 DNS。
 4. **自动执行脚本** —— `run_onchange_*` 会在模板内容或数据变化时随 apply 运行，可能直接触发上述系统级操作。
 
 执行前务必预览：
