@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+{{- if eq .chezmoi.os "linux" }}
+sudo bash -s <<'BROWSER_SETUP'
+set -euo pipefail
+root_dir=${1:-/}
+root_dir=${root_dir%/}
+target="$root_dir/etc/chromium/policies/managed/chezmoi-extensions.json"
+staging=$(mktemp)
+trap 'rm -f -- "$staging"' EXIT
+cat > "$staging" <<'POLICY'
+{
+  "ExtensionInstallForcelist": [
+    "hfjbmagddngcpeloejdejnfgbamkjaeg;https://clients2.google.com/service/update2/crx",
+    "cjnmckjndlpiamhfimnnjmnckgghkjbl;https://clients2.google.com/service/update2/crx",
+    "gakohpplicjdhhfllilcjpfildodfnnn;https://clients2.google.com/service/update2/crx",
+    "hhljbjodjdbjbggddjaidojnlmaobcpo;https://clients2.google.com/service/update2/crx",
+    "dhdgffkkebhmkfjojejmpbldmpobfkfo;https://clients2.google.com/service/update2/crx"
+  ]
+}
+POLICY
+if ! cmp -s -- "$staging" "$target"; then
+  install -Dm644 -- "$staging" "$target"
+fi
+BROWSER_SETUP
+{{- end }}
